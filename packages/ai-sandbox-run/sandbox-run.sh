@@ -239,6 +239,17 @@ fi
 
 args+=(--setenv PATH "$shim_bin:$PATH")
 
+# --- 4c. /tmp for nono ----------------------------------------------------------
+# nono's packs grant /tmp write-only (group system_write_linux), so an agent can
+# create files there but not read them back. The private /tmp is this session's
+# alone: grant it read+write through nono's NONO_ALLOW (comma-separated, kept
+# from the caller). Only here, never in a profile: the `_nono` twins and a
+# relaxed `tmp` run see the host's /tmp. An explicit `--allow` on the nono
+# command line makes nono ignore NONO_ALLOW.
+if on tmp; then
+  args+=(--setenv NONO_ALLOW "${NONO_ALLOW:+$NONO_ALLOW,}/tmp")
+fi
+
 # --- 5. fail closed (R11) ------------------------------------------------------
 if ! err=$("$bwrap" "${args[@]}" -- "$coreutils/true" 2>&1); then
   printf 'ai-sandbox-run: cannot build the isolation: %s\n' "$err" >&2

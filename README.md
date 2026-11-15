@@ -533,7 +533,9 @@ into layers, all on by default, and its name is also its relax token:
 - `docker`: Docker and Podman sockets hidden;
 - `system`: system D-Bus and avahi sockets hidden;
 - `pid`: own PID namespace, only the agent's processes are visible;
-- `tmp`: a private `/tmp`;
+- `tmp`: a private `/tmp`, readable and writable for the agent (the wrapper
+  grants it to nono through `NONO_ALLOW`, which an explicit `--allow` in
+  `nonoArgs` overrides);
 - `git`: `.git/hooks`, `config`, `config.worktree` and an in-project
   `core.hooksPath` read-only;
 - `userns`: no nested user namespaces.

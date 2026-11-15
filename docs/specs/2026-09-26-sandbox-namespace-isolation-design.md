@@ -129,8 +129,8 @@ but enables the URL relay (D7).
   fails.
 - **S2.4 (refusal)** Given `pi` started, When the agent creates a user
   namespace, Then it fails.
-- **S2.5** Given `pi` started, When the agent creates `/tmp/x`, Then it succeeds
-  and the host's `/tmp/x` does not exist.
+- **S2.5** Given `pi` started, When the agent creates `/tmp/x` and reads it
+  back, Then both succeed and the host's `/tmp/x` does not exist.
 - **S2.6 (refusal)** Given `pi` started without relax, When a URL is opened via
   `xdg-open` or `$BROWSER`, Then it exits non-zero, stderr contains the URL and
   `AI_SANDBOX_RELAX=browser`, and no browser opens.
@@ -172,7 +172,11 @@ but enables the URL relay (D7).
   write, create and connect sockets), the editor's runtime dir, the project,
   caches, network, OSC 52.
 - **R5** With `tmp` on, `/tmp` is private per session; display GPU twins see
-  the host's X11 socket directory and nothing else of the host's `/tmp`.
+  the host's X11 socket directory and nothing else of the host's `/tmp`. The
+  wrapper grants nono read+write on it (`NONO_ALLOW`, appended to the caller's
+  value; the packs alone grant `/tmp` write-only); with `tmp` off it grants
+  nothing, as `/tmp` is then the host's. An explicit `--allow` on the nono
+  command line makes nono ignore `NONO_ALLOW`.
 - **R6** With `git` on, for the repository whose `.git` directory is at the cwd:
   `hooks/`, `config`, `config.worktree` and an in-project `core.hooksPath` are
   read-only; determined without running git inside that repository.

@@ -141,6 +141,13 @@ runCommand name {
   touch /tmp/hostfile
   "$W" -- sh -c '[ ! -e /tmp/hostfile ] && touch /tmp/leak' || fail "tmp-private: host /tmp visible"
   [ ! -e /tmp/leak ] || fail "tmp-private: write leaked to host /tmp"
+  # case tmp-granted (S2.5): nono's own grants give /tmp write-only; the wrapper
+  # grants it read+write through NONO_ALLOW exactly when /tmp is private, merged
+  # with a NONO_ALLOW of the caller, and never when the tmp layer is relaxed.
+  [ "$(env -u NONO_ALLOW "$W" -- sh -c 'printf %s "$NONO_ALLOW"')" = /tmp ] || fail "tmp-granted: NONO_ALLOW not /tmp"
+  [ "$(NONO_ALLOW=/srv "$W" -- sh -c 'printf %s "$NONO_ALLOW"')" = /srv,/tmp ] || fail "tmp-granted: caller's NONO_ALLOW not kept"
+  [ "$(env -u NONO_ALLOW AI_SANDBOX_RELAX=tmp "$W" -- sh -c 'printf %s "''${NONO_ALLOW-unset}"')" = unset ] || fail "tmp-granted: /tmp granted with the tmp layer relaxed"
+  [ "$(NONO_ALLOW=/srv AI_SANDBOX_RELAX=tmp "$W" -- sh -c 'printf %s "$NONO_ALLOW"')" = /srv ] || fail "tmp-granted: caller's NONO_ALLOW altered with tmp relaxed"
   mkdir -p /tmp/agent-tmp && echo host > /tmp/agent-tmp/f
   TMPDIR=/tmp/agent-tmp "$W" -- sh -c 'grep -qx host "$TMPDIR/f" && echo in > "$TMPDIR/g"' || fail "tmpdir-under-tmp: not visible"
   grep -qx in /tmp/agent-tmp/g || fail "tmpdir-under-tmp: write not on host"
