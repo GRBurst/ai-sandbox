@@ -10,7 +10,16 @@
   runtimeRoot ? defaults.runtimeRoot,
   sockets ? defaults.sockets,
   xdgOpen ? "${pkgs.xdg-utils}/bin/xdg-open",
+  # null for the store's bubblewrap, a package providing bin/bwrap or an executable's path:
+  # for a host whose own bwrap works where the store's does not (module: isolation.bwrap).
+  bwrap ? null,
 }: let
+  bwrapExe =
+    if bwrap == null
+    then "${pkgs.bubblewrap}/bin/bwrap"
+    else if lib.isDerivation bwrap
+    then lib.getExe' bwrap "bwrap"
+    else toString bwrap;
   allLayers = import ./sandbox-layers.nix;
   arr = xs: "(${lib.escapeShellArgs xs})";
 
@@ -51,7 +60,7 @@ in
         runtime_root=${lib.escapeShellArg runtimeRoot}
         shim_bin=${shim}/bin
         url_relay=${urlRelay}/bin/ai-sandbox-url-relay
-        bwrap=${pkgs.bubblewrap}/bin/bwrap
+        bwrap=${lib.escapeShellArg bwrapExe}
         socat=${pkgs.socat}/bin/socat
         jq=${pkgs.jq}/bin/jq
         git=${pkgs.git}/bin/git

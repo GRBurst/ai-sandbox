@@ -441,6 +441,7 @@ the Home Manager module's.
 | `harnesses.<name>.readsSharedSkills` | `false` | Add a read grant on `sharedSkillsDir` (the harness scans it and its pack does not grant it). |
 | `harnesses.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`). |
 | `harnesses.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
+| `isolation.bwrap` | `null` | The bwrap the isolation runs: an absolute path or a package providing `bin/bwrap`; `null` is the store's bubblewrap. For a host where that bwrap fails and another works with the same arguments. |
 | `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, sockets, other processes and the host `/tmp`; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. |
 | `isolation.layers` | all seven | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`); `AI_SANDBOX_RELAX` turns them off for one run. |
 | `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. |
@@ -458,7 +459,7 @@ the Home Manager module's.
 | `profileDefaults.readFile` | `[ ]` | Read-only single files every profile is granted. |
 | `projectsDir` | `"$HOME/projects"` | The services' static work tree, spelled `$HOME`-relative as nono expands it. |
 | `render.command` | read-only | Renders a sandboxed command line (`{command, profile, ...}`) to the string an alias holds; for helpers that run a harness in another harness's profile. |
-| `runPackage` | read-only | The `ai-sandbox-run` wrapper built from `package` and `isolation.layers`; for modules that start a sandboxed command outside the aliases. |
+| `runPackage` | read-only | The `ai-sandbox-run` wrapper built from `package`, `isolation.layers` and `isolation.bwrap`; for modules that start a sandboxed command outside the aliases. |
 | `serviceUnits` | read-only | Every enabled service mapped to the systemd user units it generates (with the proxy, `<name>-proxy`); for runtime verifiers. |
 | `services.<name>.backendPort` | — | Loopback port the backend binds; the profile's only `network.listen_port`. |
 | `services.<name>.backendUnit` | `"<name>"` | The unit that binds `backendPort`; the proxy is ordered against it. |

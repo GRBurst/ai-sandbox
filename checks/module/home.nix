@@ -13,6 +13,11 @@
   noIso = (aiFixtureWith {programs.aiSandbox.isolation.enable = false;}).config;
   off = (aiFixtureWith {programs.aiSandbox.enable = false;}).config;
   noPacks = (aiFixtureWith {programs.aiSandbox.autoInstallPacks = false;}).config;
+  # The bwrap the wrapper execs: `isolation.bwrap` as a path or a package providing bin/bwrap.
+  bwrapLine = hm: lib.filter (lib.hasPrefix "bwrap=") (lib.splitString "\n" hm.programs.aiSandbox.runPackage.text);
+  stubBwrap = pkgs.writeShellScriptBin "bwrap" "exit 0";
+  bwrapPath = (aiFixtureWith {programs.aiSandbox.isolation.bwrap = "/usr/bin/bwrap";}).config;
+  bwrapPkg = (aiFixtureWith {programs.aiSandbox.isolation.bwrap = stubBwrap;}).config;
   editor = (aiFixtureWith {programs.aiSandbox.editor.enable = true;}).config;
   dirs = hm: hm.home.activation.aiSandboxDirs.data or "";
   install = d: "run install -d -m 0700 \"${d}\"";
@@ -32,6 +37,16 @@ in
         && !(lib.elem pkgs.hello.name (map (p: p.name) off.home.packages))
         && !(lib.elem "ai-sandbox-run" (names off));
       message = "ai-sandbox home: package and ai-sandbox-run installed, the wrapper only with the isolation, nothing when disabled";
+    }
+    {
+      # isolation.bwrap: null (the default) keeps the store's bubblewrap; a path or a package
+      # replaces it in the wrapper, which services and aliases share (runPackage).
+      condition =
+        bwrapLine on
+        == ["bwrap=${pkgs.bubblewrap}/bin/bwrap"]
+        && bwrapLine bwrapPath == ["bwrap=/usr/bin/bwrap"]
+        && bwrapLine bwrapPkg == ["bwrap=${stubBwrap}/bin/bwrap"];
+      message = "ai-sandbox home: isolation.bwrap must replace the wrapper's bwrap, the store's bubblewrap while null";
     }
     {
       condition =

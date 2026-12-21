@@ -92,6 +92,18 @@ in {
           them off for one run.
         '';
       };
+
+      bwrap = lib.mkOption {
+        type = with lib.types; nullOr (either package path);
+        default = null;
+        example = "/usr/bin/bwrap";
+        description = ''
+          The bwrap the isolation runs: an absolute path to the executable, or a
+          package providing `bin/bwrap`. `null` is the store's bubblewrap. For a host
+          where that bwrap fails and another one works with the same arguments (e.g. a
+          seccomp filter that denies a syscall the newer release makes).
+        '';
+      };
     };
 
     runPackage = lib.mkOption {
@@ -101,10 +113,11 @@ in {
         inherit pkgs lib;
         nono = cfg.package;
         layers = cfg.isolation.layers;
+        inherit (cfg.isolation) bwrap;
       };
       defaultText = lib.literalExpression "import ../../packages/ai-sandbox-run/sandbox-run.nix { ... }";
       description = ''
-        The `ai-sandbox-run` wrapper built from `package` and `isolation.layers`: the
+        The `ai-sandbox-run` wrapper built from `package`, `isolation.layers` and `isolation.bwrap`: the
         namespace isolation around nono. Read-only: for modules that start a sandboxed
         command outside the generated aliases (services, login helpers).
       '';
