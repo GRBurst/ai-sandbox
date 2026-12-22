@@ -15,6 +15,13 @@
     };
   };
   userAlias = with_ {home.shellAliases.claude = "echo user";};
+  # nono.enable = false (with the isolation off, which it requires): no sandbox at all.
+  bareCfg = {
+    programs.aiSandbox.nono.enable = false;
+    programs.aiSandbox.isolation.enable = false;
+  };
+  bare = with_ bareCfg;
+  bareHook = with_ (lib.recursiveUpdate bareCfg {programs.aiSandbox.harnesses.claude.preStart = "export FOO=1";});
 
   # Every spelling of a two-segment root: trailing, repeated and `.` segments, and a `..`.
   spellings = r: let
@@ -87,6 +94,43 @@ in
           && !(render (with_ {programs.aiSandbox.isolation.enable = false;})).success
           && !(render (with_ {programs.aiSandbox.isolation.layers = ["pid" "tmp"];})).success;
         message = "render.command with gitDirs must throw with the isolation or its git layer off";
+      }
+      {
+        # nono.enable = true is the default: setting it changes no alias.
+        condition = (with_ {programs.aiSandbox.nono.enable = true;}).home.shellAliases == h.home.shellAliases;
+        message = "nono.enable = true must leave every alias as the default renders it";
+      }
+      {
+        # nono and the isolation off: every generated alias runs its harness bare (the variants
+        # too, without their nono flags), keeping the private TMPDIR; no `_nono` twin.
+        condition = let
+          a = bare.home.shellAliases;
+        in
+          a.claude
+          == "TMPDIR=\"\${TMPDIR:-/run/user/$UID}/claude/tmp\" sh -c 'mkdir -p -m 700 \"$TMPDIR\" && exec claude \"$@\"' claude"
+          && a.claude_gpu == a.claude
+          && lib.attrNames (lib.filterAttrs (n: _: lib.hasSuffix "_nono" n) a) == []
+          && bare.programs.aiSandbox.render.command {
+            command = "claude";
+            profile = "pi-claude";
+            tmpLeaf = "pi";
+          }
+          == "TMPDIR=\"\${TMPDIR:-/run/user/$UID}/pi/tmp\" sh -c 'mkdir -p -m 700 \"$TMPDIR\" && exec claude \"$@\"' claude"
+          && aiFailedWith bareCfg == [];
+        message = "nono.enable = false with the isolation off: every alias and render.command must run the harness without nono, no _nono twin";
+      }
+      {
+        # The pre-start hook runs outside the sandbox in every mode, the bare one too.
+        condition =
+          bareHook.home.shellAliases.claude
+          == "TMPDIR=\"\${TMPDIR:-/run/user/$UID}/claude/tmp\" sh -c 'mkdir -p -m 700 \"$TMPDIR\" && { . ${bareHook.programs.aiSandbox.internal.preStartFiles.claude} || :; } </dev/null >&2 && exec claude \"$@\"' claude";
+        message = "nono.enable = false: the bare alias must still source the harness's preStart hook";
+      }
+      {
+        # Negative: the isolation wraps nono (and reads the URL policy through it); without nono
+        # it has nothing to wrap.
+        condition = aiFailsWith "ai-sandbox: programs.aiSandbox.isolation.enable needs programs.aiSandbox.nono.enable" {programs.aiSandbox.nono.enable = false;};
+        message = "nono.enable = false with the isolation on must fail exactly the nono/isolation module assertion";
       }
       {
         condition = aiFailedWith {} == [] && aiFailedWith {programs.aiSandbox.tmpdirFallback = "/var/lib/ai-tmp";} == [] && aiFailedWith {programs.aiSandbox.gpu.variants.claude_gpu = "agy";} == [];

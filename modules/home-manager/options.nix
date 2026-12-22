@@ -74,6 +74,15 @@ in {
       '';
     };
 
+    nono.enable =
+      lib.mkEnableOption ''
+        nono in the generated aliases and `render.command`. Off, which needs
+        `isolation.enable = false` too (an assertion), every alias runs its harness with no
+        sandbox at all: only the private TMPDIR and the harness's `preStart` stay. The
+        profiles, the services and the installed packages do not change
+      ''
+      // {default = true;};
+
     isolation = {
       enable =
         lib.mkEnableOption ''

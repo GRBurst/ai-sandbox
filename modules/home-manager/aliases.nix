@@ -1,6 +1,7 @@
 # The shell aliases: `<command>` through the namespace isolation and nono, its `_nono` twin
 # (nono only), the GPU variants and their twins, `extraAliases`, and `render.command` for
-# consumers that build a sandboxed command line themselves.
+# consumers that build a sandboxed command line themselves. With `nono.enable` off (which
+# requires the isolation off) the aliases run their harness without any sandbox.
 {
   config,
   lib,
@@ -9,6 +10,7 @@
 }: let
   scfg = config.programs.aiSandbox;
   isolationEnabled = scfg.enable && scfg.isolation.enable;
+  nonoEnabled = scfg.nono.enable;
 
   # `harnesses.<name>.preStart`, per enabled harness with a non-blank hook: a file in the store,
   # so the alias names it by a path of shell-safe characters and the hook text needs no quoting
@@ -92,7 +94,9 @@
   # claude-local's.
   #
   # `wrapper` is the argv between `exec` and `nono`. mkNonoAlias passes none:
-  # that is the nono-only string, which `<alias>_nono` must equal.
+  # that is the nono-only string, which `<alias>_nono` must equal. mkBareAlias passes null:
+  # the nono-only string without `nono run ... --` (nono.enable = false), so no profile and no
+  # nono flags; the TMPDIR leaf and the hook stay.
   #
   # `preStart` is the hook segment (preStartSegment), [] for none: the generated aliases pass
   # their harness's, render.command none.
@@ -109,14 +113,16 @@
       (["mkdir" "-p" "-m" "700" "\"$TMPDIR\"" "&&"]
         ++ preStart
         ++ ["exec"]
-        ++ wrapper
-        ++ ["nono" "run" "--profile" profile]
-        ++ scfg.nonoArgs
-        ++ extraArgs
-        ++ ["--" command "\"$@\""]);
+        ++ lib.optionals (wrapper != null) (wrapper
+          ++ ["nono" "run" "--profile" profile]
+          ++ scfg.nonoArgs
+          ++ extraArgs
+          ++ ["--"])
+        ++ [command "\"$@\""]);
   in "TMPDIR=\"${tmpdir}\" sh -c '${inner}' ${command}";
 
   mkNonoAlias = mkNonoAliasWith [];
+  mkBareAlias = mkNonoAliasWith null;
 
   # The alias through the namespace isolation: `exec ai-sandbox-run
   # ... -- nono run ...` keeps the one-process, one-pipeline-element shape.
@@ -139,7 +145,9 @@
       ++ lib.concatMap (d: ["--git-dir" "\"${d}\""]) gitDirs
       ++ ["--open-urls-profile" a.profile "--"];
   in
-    if isolationEnabled
+    if !nonoEnabled
+    then mkBareAlias base
+    else if isolationEnabled
     then mkNonoAliasWith wrapper base
     else mkNonoAlias base;
 
@@ -213,8 +221,8 @@ in {
     description = ''
       Renders a sandboxed command line: `{command, profile, tmpLeaf ? command, extraArgs ? [],
       alias ? null, x11 ? false, gitDirs ? []}` to the string an alias holds (through the namespace isolation
-      while it is on, nono only otherwise). For consumers such as a login helper that runs a
-      harness in another harness's profile. `gitDirs` takes effect through the isolation only:
+      while it is on, nono only otherwise, the bare command with `nono.enable` off). For
+      consumers such as a login helper that runs a harness in another harness's profile. `gitDirs` takes effect through the isolation only:
       with it or its `git` layer off, a call that passes them throws.
     '';
   };
@@ -230,6 +238,17 @@ in {
       else mkAlias a;
 
     assertions = [
+      {
+        # The isolation wraps nono and reads the profile's URL policy through it: without nono
+        # it has nothing to run. Bare aliases need both switches off.
+        assertion = !(scfg.enable && scfg.isolation.enable && !scfg.nono.enable);
+        message = ''
+          ai-sandbox: programs.aiSandbox.isolation.enable needs programs.aiSandbox.nono.enable:
+          the namespace isolation (ai-sandbox-run) runs nono inside it. For aliases without any
+          sandbox set isolation.enable = false as well; for nono without the isolation set
+          isolation.enable = false alone.
+        '';
+      }
       {
         # A variant of a DISABLED harness is dropped silently (switching a harness off removes
         # its twins); one naming no harness at all is a mistake.
