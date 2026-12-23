@@ -1,0 +1,614 @@
+=== profiles.nix (76-260) ===
+    76	  # TMPDIR used to double as a cache root, which is what blocked moving it into
+    77	  # RAM. Two consumers wrote *persistent* state there:
+    78	  #
+    79	  #   jiti -> {TMPDIR}/jiti                (fsCache, env JITI_FS_CACHE)
+    80	  #   node -> {TMPDIR}/node-compile-cache  (env NODE_COMPILE_CACHE)
+    81	  #
+    82	  # One home counted 36 orphaned .mjs and 403
+    83	  # orphaned node-compile-cache entries under the old ~/.cache/pi/tmp. Left
+    84	  # alone, a tmpfs TMPDIR would make pi re-transpile every extension and every
+    85	  # harness rebuild its V8 compile cache once per session.
+    86	  #
+    87	  # In the PROFILE, not the alias: both are read only inside the sandbox, the
+    88	  # same reason XDG_RUNTIME_DIR lives there. nono expands $XDG_CACHE_HOME in
+    89	  # set_vars values, and neither key is reserved -- only PATH and NONO_* are.
+    90	  sandboxCacheVars = command: {
+    91	    JITI_FS_CACHE = "${sandboxCacheDir command}/jiti";
+    92	    NODE_COMPILE_CACHE = "${sandboxCacheDir command}/node-compile-cache";
+    93	  };
+    94	
+    95	  # Stripped so the harnesses copy through the TERMINAL (OSC 52) instead of
+    96	  # wl-copy/xclip. The display sockets are unusable in here anyway -- the
+    97	  # Wayland one sits under the real XDG_RUNTIME_DIR, which the isolation
+    98	  # hides, and /tmp/.X11-unix is not in the private /tmp (display GPU twins
+    99	  # excepted) -- but while the variables are set pi picks wl-copy, fails, and
+   100	  # never falls back: its copyToClipboard emits OSC 52 only when it sees no
+   101	  # display at all.
+   102	  #
+   103	  # OSC 52 is what makes this user-only. The sequence goes to the harness's own
+   104	  # stdout; the agent's tool subprocesses have no controlling tty (/dev/tty ->
+   105	  # ENXIO), so they cannot emit one; with the terminal limited to OSC 52 copy
+   106	  # (Alacritty: OnlyCopy), nothing can read the clipboard back that way.
+   107	  # Paste stays the terminal's own Ctrl+Shift+V.
+   108	  #
+   109	  # Not the boundary itself: Landlock below ABI 9 does not mediate connect() on
+   110	  # pathname UNIX sockets, so nono alone leaves them reachable by absolute path.
+   111	  # The namespace isolation (ai-sandbox-run, `session` layer) is what hides
+   112	  # them; under an `<alias>_nono` twin or AI_SANDBOX_RELAX=session they are
+   113	  # reachable again. This only makes the harness choose the channel that works.
+   114	  sandboxDisplayVars = ["WAYLAND_DISPLAY" "DISPLAY"];
+   115	
+   116	  # The profile arguments of a harness, from its options (./harnesses.nix); the
+   117	  # shared skills dir is added for the harnesses that scan it and whose pack does not grant it.
+   118	  harnessSpec = h: {
+   119	    inherit (h) pack include exclude allow allowFile readFile setVars deny unixSocketSubtreeBind denyVars;
+   120	    read = h.read ++ lib.optional h.readsSharedSkills sharedSkillsDir;
+   121	  };
+   122	
+   123	  # The enabled services (./services.nix): their profile is named after the service and may
+   124	  # bind exactly the backend port.
+   125	  services = lib.filterAttrs (_: s: s.enable) scfg.services;
+   126	  serviceSpecs = lib.mapAttrs (_: s: harnessSpec s.profile // {listenPorts = [s.backendPort];}) services;
+   127	
+   128	  # The harnesses and the services.
+   129	  sandboxSpecs = lib.mapAttrs (_: harnessSpec) scfg.harnesses // serviceSpecs;
+   130	
+   131	  # Aliased CLIs and unaliased services share the profile emitter, the cache
+   132	  # dirs and the reclaim step; only the alias generation is keyed on
+   133	  # `programs.aiSandbox.harnessProfiles` alone.
+   134	  allSandboxProfiles = scfg.harnessProfiles // lib.mapAttrs (n: _: n) services;
+   135	
+   136	  managedCommands =
+   137	    lib.filter (c: allSandboxProfiles ? ${c}) (lib.attrNames sandboxSpecs);
+   138	
+   139	  # The registry packs of the enabled harnesses and services, each once; the activation checks them.
+   140	  requiredPacks = lib.unique (map (c: sandboxSpecs.${c}.pack) managedCommands);
+   141	
+   142	  # The bases of those packs: emitted while a profile of their pack is.
+   143	  used = lib.filterAttrs (p: _: lib.elem p requiredPacks) bases;
+   144	  usedBases = lib.attrValues used;
+   145	  baseProfiles = lib.mapAttrs' (pack: b: lib.nameValuePair b.name pack) used;
+   146	
+   147	  baseProfileName = command: allSandboxProfiles.${command};
+   148	
+   149	  # The TMPDIR grant, the cache grant and the cache-var pins are added here
+   150	  # rather than in each spec so they cannot be forgotten for a CLI added later,
+   151	  # and so the GPU twins inherit them.
+   152	  #
+   153	  # `$TMPDIR` rather than a literal path: nono expands it from the inherited
+   154	  # environment, so the grant follows whatever the alias exported -- ambient or
+   155	  # fallback -- and there is no second hardcoded path to drift. Safe only
+   156	  # because the alias builder (./aliases.nix) appends a per-command leaf to the
+   157	  # TMPDIR it exports; that leaf is what makes the grant safe for any ambient value.
+   158	  baseProfileArgs = command: let
+   159	    spec = sandboxSpecs.${command};
+   160	    # Per-pack defaults reach every profile of the pack -- CLI, service, GPU twin.
+   161	    pack = scfg.packDefaults.${spec.pack} or {};
+   162	  in
+   163	    spec
+   164	    // {
+   165	      name = baseProfileName command;
+   166	      allow = (spec.allow or []) ++ (pack.allow or []) ++ ["$TMPDIR" (sandboxCacheDir command)];
+   167	      allowFile = (spec.allowFile or []) ++ (pack.allowFile or []);
+   168	      read = (spec.read or []) ++ (pack.read or []);
+   169	      readFile = (spec.readFile or []) ++ (pack.readFile or []);
+   170	      deny = (spec.deny or []) ++ (pack.deny or []);
+   171	      unixSocketSubtreeBind = (spec.unixSocketSubtreeBind or []) ++ (pack.unixSocketSubtreeBind or []);
+   172	      setVars = sandboxCacheVars command // (spec.setVars or {}) // (pack.setVars or {});
+   173	      denyVars = spec.denyVars or sandboxDisplayVars;
+   174	    };
+   175	
+   176	  # A variant is its harness's profile plus a delta; with `allowGpu` and `x11` it is the GPU twin.
+   177	  # The profile extends the same single pack as its harness (a suffix, not a separate lineage),
+   178	  # so the isolation boundary is unchanged and only the delta differs.
+   179	  #
+   180	  # The GPU delta, and nothing else. /run/opengl-driver, /nix/store, /sys and
+   181	  # /dev/dri are deliberately absent: on NixOS /run/opengl-driver is a symlink
+   182	  # into /nix/store (already granted via group:nix_runtime), /sys comes from
+   183	  # group:linux_sysfs_read, and the render nodes come from --allow-gpu itself.
+   184	  #
+   185	  # /dev/input and /dev/snd are refused outright. The first is unconditional
+   186	  # global keylogging; the second is audio, not GPU.
+   187	  variantProfileArgs = entry: let
+   188	    base = baseProfileArgs entry.command;
+   189	    v = entry.spec;
+   190	  in
+   191	    base
+   192	    // {
+   193	      name = entry.profile;
+   194	      allowGpu = v.allowGpu;
+   195	      # XShm and dmabuf hand buffers between the client and the X server
+   196	      # through POSIX shared memory.
+   197	      allow = (base.allow or []) ++ v.allow ++ lib.optional v.x11 "/dev/shm";
+   198	      allowFile = (base.allowFile or []) ++ v.allowFile;
+   199	      # libudev enumerates DRM devices through /run/udev; without it Vulkan and
+   200	      # EGL loaders fall back to no device at all.
+   201	      read = (base.read or []) ++ v.read ++ lib.optional v.allowGpu "/run/udev";
+   202	      # The X11 magic cookie. read_file, never a write grant: a writable
+   203	      # cookie would let the sandboxed agent authorise further clients.
+   204	      readFile = (base.readFile or []) ++ v.readFile ++ lib.optional v.x11 "$HOME/.Xauthority";
+   205	      setVars = (base.setVars or {}) // v.setVars;
+   206	      deny = (base.deny or []) ++ v.deny;
+   207	      unixSocketSubtreeBind = (base.unixSocketSubtreeBind or []) ++ v.unixSocketSubtreeBind;
+   208	    }
+   209	    // lib.optionalAttrs v.x11 {
+   210	      # Under mediation: connect to the X server's socket.
+   211	      unixSocketDirs = ["/tmp/.X11-unix"];
+   212	      # A windowed app needs DISPLAY to find the X server granted above. Only
+   213	      # DISPLAY: the Wayland socket is not part of this delta.
+   214	      denyVars = lib.remove "DISPLAY" base.denyVars;
+   215	    };
+   216	
+   217	  # One profile per (harness, suffix): variants sharing both share the profile (the first wins).
+   218	  variantEntries =
+   219	    lib.attrValues
+   220	    (lib.listToAttrs (map (e: lib.nameValuePair e.profile e) (lib.attrValues scfg.internal.variants)));
+   221	
+   222	  allProfileNames =
+   223	    lib.attrValues allSandboxProfiles
+   224	    ++ map (e: e.profile) variantEntries;
+   225	
+   226	  nonoProfileTargets =
+   227	    map (n: "${config.xdg.configHome}/nono/profiles/${n}.json")
+   228	    (allProfileNames ++ lib.attrNames baseProfiles);
+   229	in {
+   230	  options.programs.aiSandbox.internal = {
+   231	    managedCommands = lib.mkOption {
+   232	      type = with lib.types; listOf str;
+   233	      internal = true;
+   234	      readOnly = true;
+   235	      description = "The commands that get a profile file and a private cache dir (harnesses and services).";
+   236	    };
+   237	    requiredPacks = lib.mkOption {
+   238	      type = with lib.types; listOf str;
+   239	      internal = true;
+   240	      readOnly = true;
+   241	      description = "The registry pack of every managed command (harnesses and services), each once.";
+   242	    };
+   243	    profileNames = lib.mkOption {
+   244	      type = with lib.types; listOf str;
+   245	      internal = true;
+   246	      readOnly = true;
+   247	      description = "Every emitted nono profile name: harnesses, services and variants (not the bases).";
+   248	    };
+   249	    baseProfiles = lib.mkOption {
+   250	      type = with lib.types; attrsOf str;
+   251	      internal = true;
+   252	      readOnly = true;
+   253	      description = "The emitted ai-sandbox bases (./bases.nix), each mapped to the registry pack it re-bases.";
+   254	    };
+   255	    baseDirs = lib.mkOption {
+   256	      type = with lib.types; listOf str;
+   257	      internal = true;
+   258	      readOnly = true;
+   259	      description = "The directories the emitted bases grant and need to exist (`$HOME/...`).";
+   260	    };
+=== checks/readme-options.nix ===
+     1	# The README's option table and the option tree cannot drift: every leaf
+     2	# option under `programs.aiSandbox` is named in the first cell of a row of
+     3	# the `## Options` table, and every name there is a leaf option. Names are
+     4	# backticked and relative to `programs.aiSandbox`; one row may name several.
+     5	#
+     6	# Leaves, to any depth: an internal option is dropped; a `submodule` option
+     7	# stands for its fields (`<option>.<field>`); an `attrsOf`/`lazyAttrsOf` of a
+     8	# submodule stands for the fields of one entry (`<option>.<name>.<field>`);
+     9	# any other option is a leaf, unless its type nests sub-options this check does not follow
+    10	# (a `listOf`/`nullOr` of a submodule, an `attrsOf` of an `attrsOf` of a submodule, ...):
+    11	# that is an error, not a silent leaf. The sub-options are taken at the option's own
+    12	# location, as the manual does: there a submodule's `_module.args` is internal.
+    13	{
+    14	  pkgs,
+    15	  lib,
+    16	  self,
+    17	  options,
+    18	}: let
+    19	  # Leaf names below `prefix` of an option tree (an attrset of options and nested sets).
+    20	  leaves = prefix: tree:
+    21	    lib.concatLists (lib.mapAttrsToList (
+    22	        n: v: let
+    23	          p = prefix ++ [n];
+    24	        in
+    25	          if lib.isOption v
+    26	          then optionLeaves p v
+    27	          else if lib.isAttrs v
+    28	          then leaves p v
+    29	          else []
+    30	      )
+    31	      tree);
+    32	  isSubmodule = t: t.name == "submodule";
+    33	  optionLeaves = p: o:
+    34	    if o.internal or false
+    35	    then []
+    36	    else if isSubmodule o.type
+    37	    then leaves p (o.type.getSubOptions o.loc)
+    38	    else if lib.elem o.type.name ["attrsOf" "lazyAttrsOf"] && isSubmodule o.type.nestedTypes.elemType
+    39	    then leaves (p ++ ["<name>"]) (o.type.nestedTypes.elemType.getSubOptions (o.loc ++ ["<name>"]))
+    40	    else if lib.attrNames (o.type.getSubOptions o.loc) != []
+    41	    then throw "readme-options: ${lib.concatStringsSep "." p} has type ${o.type.description} with sub-options this check does not follow; handle that nesting in checks/readme-options.nix"
+    42	    else [(lib.concatStringsSep "." p)];
+    43	  want = leaves [] options.programs.aiSandbox;
+    44	
+    45	  lines = lib.splitString "\n" (builtins.readFile "${self}/README.md");
+    46	  # the lines from `## Options` up to the next level-2 heading
+    47	  from = lib.drop (lib.lists.findFirstIndex (l: l == "## Options") (lib.length lines) lines + 1) lines;
+    48	  section = lib.take (lib.lists.findFirstIndex (lib.hasPrefix "## ") (lib.length from) from) from;
+    49	  rows = lib.filter (lib.hasPrefix "| ") section;
+    50	  firstCell = row: lib.elemAt (lib.splitString "|" row) 1;
+    51	  # the odd pieces of a split on "`" are the backticked names
+    52	  ticked = s: let
+    53	    parts = lib.splitString "`" s;
+    54	  in
+    55	    map (i: lib.elemAt parts i) (lib.filter (i: lib.mod i 2 == 1) (lib.range 0 (lib.length parts - 1)));
+    56	  named = lib.concatMap (r: ticked (firstCell r)) rows;
+    57	
+    58	  missing = lib.subtractLists named want;
+    59	  unknown = lib.subtractLists want named;
+    60	  problems =
+    61	    lib.optional (section == []) "README.md has no `## Options` section"
+    62	    ++ lib.optional (missing != []) "options missing from the README table: ${toString missing}"
+    63	    ++ lib.optional (unknown != []) "README table names that are no leaf option: ${toString unknown}";
+    64	in
+    65	  pkgs.runCommand "readme-options" {} (
+    66	    if problems == []
+    67	    then "touch $out"
+    68	    else "printf '%s\\n' ${lib.escapeShellArg "readme-options: ${lib.concatStringsSep "; " problems}"} >&2; exit 1"
+    69	  )
+=== checks/readme-sections.nix ===
+     1	# The README as a user's first page: the sections exist, the words a stranger needs are in
+     2	# them, the Ports table covers every preset service, and the hand-kept check list of
+     3	# `## Outputs` is the flake's check set.
+     4	#
+     5	# - headings: `## Install with Nix`, `## Without Nix`, `## Options`, `## Ports`,
+     6	#   `## Isolation`, `## Checks`;
+     7	# - "first-class Nix support" is in the README and in the flake's description;
+     8	# - per section, the words in `mentions` (some derived from the module: the harnesses on
+     9	#   by default, the preset services, the isolation layers) occur in it;
+    10	# - Ports: every preset service has a row (a line starting `| `) that names it in backticks
+    11	#   and both of its ports as whole numbers, the ports taken from the evaluated module;
+    12	# - Outputs: the backticked names of the `checks.<system>` item (a bullet and its indented
+    13	#   continuation lines) are exactly `checkNames`, the attribute names of the flake's checks.
+    14	{
+    15	  pkgs,
+    16	  lib,
+    17	  self,
+    18	  config,
+    19	  checkNames,
+    20	}: let
+    21	  cfg = config.programs.aiSandbox;
+    22	  phrase = "first-class Nix support";
+    23	  headings = ["Install with Nix" "Without Nix" "Options" "Ports" "Isolation" "Checks"];
+    24	
+    25	  lines = lib.splitString "\n" (builtins.readFile "${self}/README.md");
+    26	  # the lines from `## <name>` up to the next level-2 heading; [] when there is no such heading
+    27	  sectionOf = name: let
+    28	    at = lib.lists.findFirstIndex (l: l == "## ${name}") null lines;
+    29	    from = lib.drop (at + 1) lines;
+    30	  in
+    31	    if at == null
+    32	    then []
+    33	    else lib.take (lib.lists.findFirstIndex (lib.hasPrefix "## ") (lib.length from) from) from;
+    34	  textOf = name: lib.concatStringsSep "\n" (sectionOf name);
+    35	
+    36	  presets = lib.attrNames cfg.services;
+    37	  defaultHarnesses = lib.attrNames (lib.filterAttrs (_: h: h.enable) cfg.harnesses);
+    38	
+    39	  mentions = {
+    40	    "Install with Nix" =
+    41	      ["homeModules.default" "nixosModules.default" "follows" "programs.aiSandbox.enable" "pi_notes" "_nono" "examples/existing-flake"]
+    42	      ++ defaultHarnesses
+    43	      ++ presets;
+    44	    "Without Nix" = [
+    45	      "scripts/install.sh install"
+    46	      "scripts/install.sh uninstall"
+    47	      "HARNESSES"
+    48	      "GPU"
+    49	      "ISOLATION"
+    50	      "SERVICES"
+    51	      "SERVICE_PATH"
+    52	      "XDG_CACHE_HOME"
+    53	      "--layer"
+    54	      "variant.sh"
+    55	      "examples/without-nix"
+    56	      "services-nono"
+    57	      "systemctl"
+    58	      "systemctl --user disable --now"
+    59	      "try-restart"
+    60	      "sudo tee"
+    61	      "sysctl"
+    62	      "extends"
+    63	    ];
+    64	    "Options" = ["required, no default" "nixosModules.default" "programs.aiSandbox.enable"];
+    65	    "Isolation" = ["AI_SANDBOX_RELAX" "_nono"] ++ cfg.isolation.layers;
+    66	  };
+    67	
+    68	  missingWords = lib.concatLists (lib.mapAttrsToList (
+    69	      s: words: let
+    70	        t = textOf s;
+    71	      in
+    72	        map (w: "## ${s} does not mention `${w}`") (lib.filter (w: !(lib.hasInfix w t)) words)
+    73	    )
+    74	    mentions);
+    75	
+    76	  missingHeadings = map (h: "no `## ${h}` heading") (lib.filter (h: sectionOf h == [] && !(lib.elem "## ${h}" lines)) headings);
+    77	
+    78	  # Ports: a row names the service in backticks and each port as a whole number
+    79	  portRows = lib.filter (lib.hasPrefix "| ") (sectionOf "Ports");
+    80	  hasPort = row: port: builtins.match "(.*[^0-9])?${toString port}([^0-9].*)?" row != null;
+    81	  portProblems =
+    82	    lib.concatMap (
+    83	      s: let
+    84	        rowOk = row:
+    85	          lib.hasInfix "`${s}`" row && hasPort row cfg.services.${s}.listenPort && hasPort row cfg.services.${s}.backendPort;
+    86	      in
+    87	        lib.optional (!(lib.any rowOk portRows)) "## Ports has no row naming `${s}`, ${toString cfg.services.${s}.listenPort} and ${toString cfg.services.${s}.backendPort}"
+    88	    )
+    89	    presets;
+    90	
+    91	  # Outputs: the `checks.<system>` item and its continuation lines
+    92	  outputs = sectionOf "Outputs";
+    93	  itemAt = lib.lists.findFirstIndex (lib.hasPrefix "- `checks.<system>`") null outputs;
+    94	  item = let
+    95	    rest = lib.drop (itemAt + 1) outputs;
+    96	  in
+    97	    [(lib.elemAt outputs itemAt)] ++ lib.take (lib.lists.findFirstIndex (l: !(lib.hasPrefix "  " l)) (lib.length rest) rest) rest;
+    98	  ticked = s: let
+    99	    parts = lib.splitString "`" s;
+   100	  in
+   101	    map (i: lib.elemAt parts i) (lib.filter (i: lib.mod i 2 == 1) (lib.range 0 (lib.length parts - 1)));
+   102	  listed = lib.filter (t: builtins.match "[a-z][a-z0-9-]*" t != null) (lib.concatMap ticked item);
+   103	  outputsProblems =
+   104	    if itemAt == null
+   105	    then ["## Outputs has no `- `checks.<system>`` item"]
+   106	    else
+   107	      map (n: "## Outputs does not list the check `${n}`") (lib.subtractLists listed checkNames)
+   108	      ++ map (n: "## Outputs lists `${n}`, which is not a check") (lib.subtractLists checkNames listed);
+   109	
+   110	  flakeText = builtins.readFile "${self}/flake.nix";
+   111	  descriptionLine = lib.findFirst (lib.hasPrefix "  description = ") "" (lib.splitString "\n" flakeText);
+   112	  phraseProblems =
+   113	    lib.optional (!(lib.hasInfix phrase (lib.concatStringsSep "\n" lines))) "README.md does not say \"${phrase}\""
+   114	    ++ lib.optional (!(lib.hasInfix phrase descriptionLine)) "the description in flake.nix does not say \"${phrase}\"";
+   115	
+   116	  problems = missingHeadings ++ missingWords ++ portProblems ++ outputsProblems ++ phraseProblems;
+   117	in
+   118	  pkgs.runCommand "readme-sections" {} (
+   119	    if problems == []
+   120	    then "touch $out"
+   121	    else "printf '%s\\n' ${lib.escapeShellArg "readme-sections:\n  ${lib.concatStringsSep "\n  " problems}"} >&2; exit 1"
+   122	  )
+=== checks/module/default.nix ===
+     1	# The module checks: rows over the
+     2	# standalone fixtures of ./lib.nix only; wired by ../default.nix (derivations ai-sandbox-<name>).
+     3	{
+     4	  pkgs,
+     5	  lib,
+     6	  home-manager,
+     7	}: let
+     8	  helpers = import ./lib.nix {inherit pkgs lib home-manager;};
+     9	  profileRows = import ./profile-rows.nix {inherit lib helpers;};
+    10	  inherit (helpers) aiFixtureWith aiAllProfileNames mkAssertionCheck aiNoSandbox aiNoNvf aiNoGpu aiNoIsolation aiNoDisplay aiMediation aiMediationNvf aiEmittedProfiles aiUnixSocketGrants aiWithoutMediation aiMediationSockets aiGeneratedAliases aiExpectedNonoAliases aiAliasString aiWrapperArgv aiGpuVariants aiBasePack;
+    11	  # The ai-sandbox bases carry the pack's own grants, verbatim (./bases.nix): the mediation
+    12	  # switch changes the harness, service and variant profiles only.
+    13	  baseNames = lib.attrNames aiBasePack;
+    14	in {
+    15	  fixtures = mkAssertionCheck "ai-sandbox-fixtures" [
+    16	    {
+    17	      # The standalone fixtures (bare nixpkgs, no overlay, no flake inputs) must be able to evaluate
+    18	      # the module's own option defaults and force home.packages: a default that needed
+    19	      # anything the consumer does not provide would throw here.
+    20	      condition =
+    21	        builtins.length aiNoNvf.config.home.packages
+    22	        > 0;
+    23	      message = "standalone ai fixtures must evaluate home.packages";
+    24	    }
+    25	    {
+    26	      # The standalone fixture (the editor grants off, the default): the alias shape must not change, but
+    27	      # the editor grants inside the profile must vanish.
+    28	      # TMPDIR is not editor-gated: it neutralises the packs' $TMPDIR grant and
+    29	      # is required whether or not nvim is in play.
+    30	      #
+    31	      # Pinned as a literal, independently of aiExpectedAlias: this is the one
+    32	      # place the whole emitted string is reviewed rather than recomputed. Note
+    33	      # it no longer mentions the fixture's home dir -- the fallback root is the
+    34	      # logind runtime dir, so the alias is home-independent.
+    35	      #
+    36	      # Since the namespace isolation the alias runs nono through
+    37	      # ai-sandbox-run; the pre-isolation literal lives on in the next
+    38	      # assertion as `claude_nono`.
+    39	      condition =
+    40	        aiNoNvf.config.home.shellAliases.claude
+    41	        == "TMPDIR=\"\${TMPDIR:-/run/user/$UID}/claude/tmp\" sh -c 'mkdir -p -m 700 \"$TMPDIR\" && exec ai-sandbox-run --nono-alias claude_nono --open-urls-profile claude-local -- nono run --profile claude-local --allow-cwd -- claude \"$@\"' claude";
+    42	      message = "no-nvf fixture: the alias must keep TMPDIR but drop editor grants";
+    43	    }
+    44	    {
+    45	      # The pre-isolation literal of the assertion above, unchanged: the
+    46	      # nono-only twin must be byte for byte the alias as it was.
+    47	      condition =
+    48	        aiNoNvf.config.home.shellAliases.claude_nono or ""
+    49	        == "TMPDIR=\"\${TMPDIR:-/run/user/$UID}/claude/tmp\" sh -c 'mkdir -p -m 700 \"$TMPDIR\" && exec nono run --profile claude-local --allow-cwd -- claude \"$@\"' claude";
+    50	      message = "no-nvf fixture: claude_nono must be the pre-isolation alias literal";
+    51	    }
+    52	    {
+    53	      # `environment` no longer disappears wholesale: the cache-var pins are not
+    54	      # editor-gated, because they are what keeps persistent state out of a
+    55	      # RAM-backed TMPDIR. Only the runtime-dir redirect is editor-gated.
+    56	      condition = let
+    57	        p = builtins.fromJSON aiNoNvf.config.xdg.configFile."nono/profiles/claude-local.json".text;
+    58	        sv = p.environment.set_vars or {};
+    59	      in
+    60	        !(lib.elem "$XDG_STATE_HOME/nvf" (p.filesystem.allow or []))
+    61	        && !(sv ? XDG_RUNTIME_DIR)
+    62	        && sv.JITI_FS_CACHE or null == "$XDG_CACHE_HOME/claude/jiti";
+    63	      message = "no-nvf fixture: the runtime-dir redirect must disappear but the cache vars must stay";
+    64	    }
+    65	    {
+    66	      # The cache dirs are still created (they are not editor-gated), but with
+    67	      # no nvim there must be no runtime dir. The tmpdirs are deliberately
+    68	      # absent from activation now -- the alias creates them, because the
+    69	      # ambient branch is only known at run time.
+    70	      condition = let
+    71	        script = aiNoNvf.config.home.activation.aiSandboxDirs.data or "";
+    72	      in
+    73	        lib.hasInfix "\"/tmp/ai-test/.cache/claude\"" script
+    74	        && !(lib.hasInfix "/.cache/claude/tmp" script)
+    75	        && !(lib.hasInfix "/nvf/run-" script);
+    76	      message = "no-nvf fixture: cache dirs must be created but no tmpdir and no nvim runtime dir";
+    77	    }
+    78	    {
+    79	      # the sandbox toggle must remove the aliases, not just the nono package
+    80	      condition = !(aiNoSandbox.config.home.shellAliases ? claude);
+    81	      message = "no-sandbox fixture: disabling sandbox must drop the generated aliases";
+    82	    }
+    83	    {
+    84	      # The twins must be a removable layer: gpu.enable = false has to leave the
+    85	      # base aliases and profiles untouched, so a regression backs out cleanly.
+    86	      condition =
+    87	        !(aiNoGpu.config.home.shellAliases ? claude_gpu)
+    88	        && !(aiNoGpu.config.xdg.configFile ? "nono/profiles/claude-local-gpu.json")
+    89	        && aiNoGpu.config.home.shellAliases.claude == aiNoNvf.config.home.shellAliases.claude
+    90	        && aiNoGpu.config.xdg.configFile."nono/profiles/claude-local.json".text
+    91	        == aiNoNvf.config.xdg.configFile."nono/profiles/claude-local.json".text;
+    92	      message = "no-gpu fixture: disabling the twins must leave the base aliases and profiles unchanged";
+    93	    }
+    94	    {
+    95	      # sandbox.enable = false must drop the twins too, not just the base
+    96	      # aliases -- otherwise the escape hatch leaves the widest aliases behind.
+    97	      condition = !(aiNoSandbox.config.home.shellAliases ? claude_gpu);
+    98	      message = "no-sandbox fixture: disabling the sandbox must drop the GPU twins too";
+    99	    }
+   100	  ];
+   101	
+   102	  isolation = mkAssertionCheck "ai-sandbox-isolation" [
+   103	    {
+   104	      # isolation.enable = false is the per-user way back. Every
+   105	      # generated alias is its nono-only string again, no `_nono` twin exists
+   106	      # (it would equal the alias), and the wrapper is not installed.
+   107	      condition = let
+   108	        c = aiNoIsolation.config;
+   109	        a = c.home.shellAliases;
+   110	      in
+   111	        !c.programs.aiSandbox.isolation.enable
+   112	        && aiGeneratedAliases c != []
+   113	        && lib.all (n: a.${n} == (aiExpectedNonoAliases c).${n}) (aiGeneratedAliases c)
+   114	        && lib.all (n: !(a ? "${n}_nono")) (aiGeneratedAliases c)
+   115	        && !(lib.any (p: (p.pname or p.name or "") == "ai-sandbox-run") c.home.packages);
+   116	      message = "ai-isolation-off: isolation.enable = false must restore the nono-only aliases, without twins or wrapper";
+   117	    }
+   118	    {
+   119	      # Mediation on: with the switch on, every profile carries mediation
+   120	      # and exactly the socket grant set -- a harness with an extra socket grant
+   121	      # also below it, display twins connect in /tmp/.X11-unix -- and
+   122	      # nothing else changes: minus the delta, each profile is the one the
+   123	      # switch-off fixture emits.
+   124	      condition = let
+   125	        all = aiEmittedProfiles aiMediation.config;
+   126	        allOff = aiEmittedProfiles aiNoNvf.config;
+   127	        ps = removeAttrs all baseNames;
+   128	        off = removeAttrs allOff baseNames;
+   129	        want = n:
+   130	          {
+   131	            unix_socket = aiMediationSockets;
+   132	            unix_socket_subtree_bind = ["$TMPDIR"] ++ lib.optional (n == "svc-test") "$HOME/.svc";
+   133	          }
+   134	          // lib.optionalAttrs (lib.hasSuffix "-gpu" n) {unix_socket_dir = ["/tmp/.X11-unix"];};
+   135	      in
+   136	        lib.attrNames all
+   137	        == lib.sort lib.lessThan (lib.attrNames allOff ++ ["svc-test"])
+   138	        && lib.all (b: all ? ${b} && all.${b} == allOff.${b}) baseNames
+   139	        && lib.all (n:
+   140	          ps.${n}.linux
+   141	          == {af_unix_mediation = "pathname";}
+   142	          && aiUnixSocketGrants ps.${n} == want n)
+   143	        (lib.attrNames ps)
+   144	        && lib.all (n: aiWithoutMediation ps.${n} == off.${n}) (lib.attrNames off);
+   145	      message = "ai-mediation-on: the mediation delta must be exactly the socket grant set";
+   146	    }
+   147	    {
+   148	      # Mediation, editor branch: with the nvf grants on, nvim's listen socket
+   149	      # lives in the profile's own runtime dir, which must be bindable -- and
+   150	      # it must be the very dir XDG_RUNTIME_DIR is redirected to.
+   151	      condition = let
+   152	        ps = removeAttrs (aiEmittedProfiles aiMediationNvf.config) baseNames;
+   153	      in
+   154	        ps
+   155	        != {}
+   156	        && lib.all (n: let
+   157	          p = ps.${n};
+   158	        in
+   159	          p.filesystem.unix_socket_subtree_bind
+   160	          == ["$TMPDIR" "$XDG_STATE_HOME/nvf/run-${n}"] ++ lib.optional (n == "svc-test") "$HOME/.svc"
+   161	          && lib.elem p.environment.set_vars.XDG_RUNTIME_DIR p.filesystem.unix_socket_subtree_bind)
+   162	        (lib.attrNames ps);
+   163	      message = "ai-mediation-on-editor: with the editor grants, each profile must also bind below its own nvf runtime dir";
+   164	    }
+   165	    {
+   166	      # gpu.display = false: the twin has no X11 grant, so the wrapper must
+   167	      # not bind /tmp/.X11-unix into its private /tmp either. Still wrapped,
+   168	      # still with its fail-closed hint.
+   169	      condition = let
+   170	        c = aiNoDisplay.config;
+   171	      in
+   172	        lib.all (v:
+   173	          c.home.shellAliases.${v}
+   174	          == aiAliasString (aiWrapperArgv {
+   175	            alias = v;
+   176	            profile = "${c.programs.aiSandbox.harnessProfiles.${aiGpuVariants.${v}}}-gpu";
+   177	          }) ["--allow-gpu"]
+   178	          c
+   179	          aiGpuVariants.${v}
+   180	          "${c.programs.aiSandbox.harnessProfiles.${aiGpuVariants.${v}}}-gpu")
+   181	        (lib.attrNames aiGpuVariants);
+   182	      message = "ai-gpu-no-display: with gpu.display = false the GPU aliases must not pass --x11";
+   183	    }
+   184	  ];
+   185	
+   186	  aliases = import ./aliases.nix {inherit lib helpers;};
+   187	
+   188	  home = import ./home.nix {inherit lib pkgs helpers;};
+   189	
+   190	  inherit (import ./packs.nix {inherit pkgs lib helpers;}) packs-pins packs-activation;
+   191	
+   192	  services = import ./services.nix {inherit lib pkgs helpers;};
+   193	
+   194	  variants = import ./variants.nix {inherit lib helpers;};
+   195	
+   196	  nixos = import ./nixos.nix {inherit lib helpers;};
+   197	
+   198	  harnesses = import ./harnesses.nix {inherit lib pkgs helpers;};
+   199	
+   200	  profile-unit = import ./profile-unit.nix {inherit lib helpers;};
+   201	
+   202	  bases = import ./bases.nix {inherit lib helpers;};
+   203	
+   204	  inherit (import ./prestart.nix {inherit lib pkgs helpers;}) prestart prestart-run;
+   205	
+   206	  # The sandbox module alone: the profile files, the exact emitted set, the
+   207	  # reclaim of the files nono rewrites, and the off switch.
+   208	  profiles = let
+   209	    h = aiNoNvf.config;
+   210	    names = lib.sort lib.lessThan (aiAllProfileNames ++ baseNames);
+   211	    off = (aiFixtureWith {programs.aiSandbox.enable = false;}).config;
+   212	  in
+   213	    mkAssertionCheck "ai-sandbox-profiles" ([
+   214	        {
+   215	          condition = lib.attrNames (aiEmittedProfiles h) == names;
+   216	          message = "ai-sandbox alone must emit exactly the four harness profiles, the two GPU twins and the ai-sandbox bases (got: ${lib.concatStringsSep ", " (lib.attrNames (aiEmittedProfiles h))})";
+   217	        }
+   218	        {
+   219	          # nono rewrites a profile in place, which breaks HM's clobber check: every emitted
+   220	          # file has to be on the reclaim list, or the next switch aborts.
+   221	          condition = lib.all (n: lib.hasInfix "/nono/profiles/${n}.json" h.home.activation.nonoProfileReclaim.data) names;
+   222	          message = "the profile reclaim must name every emitted profile file";
+   223	        }
+   224	        {
+   225	          condition = aiEmittedProfiles off == {} && !(off.home.activation ? nonoProfileReclaim);
+   226	          message = "programs.aiSandbox.enable = false must emit no profile and no reclaim step";
+   227	        }
+   228	      ]
+   229	      ++ profileRows {
+   230	        home = h;
+   231	        aliases = false;
+   232	      });
+   233	}
+=== pinned 0.80.0 schema ($defs) ===

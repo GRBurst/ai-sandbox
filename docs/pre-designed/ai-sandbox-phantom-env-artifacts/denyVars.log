@@ -1,0 +1,7 @@
+modules/home-manager/profiles.nix:119:    inherit (h) pack include exclude allow allowFile readFile setVars deny unixSocketSubtreeBind denyVars;
+modules/home-manager/profiles.nix:173:      denyVars = spec.denyVars or sandboxDisplayVars;
+modules/home-manager/profiles.nix:214:      denyVars = lib.remove "DISPLAY" base.denyVars;
+modules/home-manager/profile.nix:15:  denyVars ? [],
+modules/home-manager/profile.nix:64:    // lib.optionalAttrs (denyVars != []) {deny_vars = denyVars;};
+modules/home-manager/profile-options.nix:20:  denyVars = lib.mkOption {
+checks/module/profile-unit.nix:95:            denyVars = ["X"];
