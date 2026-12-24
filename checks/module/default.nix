@@ -199,6 +199,8 @@ in {
 
   profile-unit = import ./profile-unit.nix {inherit lib helpers;};
 
+  profile-laws = import ./profile-laws.nix {inherit lib helpers;};
+
   bases = import ./bases.nix {inherit lib helpers;};
 
   inherit (import ./prestart.nix {inherit lib pkgs helpers;}) prestart prestart-run;

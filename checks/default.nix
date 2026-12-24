@@ -80,6 +80,9 @@
       # The real nono: the opencode profiles reach neither Claude Code's nor Codex's config.
       opencode-why = import ./opencode-why.nix {inherit pkgs lib render;};
 
+      # The module's table of nono's built-in credential services is what the pinned nono ships.
+      nono-services = import ./nono-services.nix {inherit pkgs lib;};
+
       # The README dependency table and scripts/deps list the same tools.
       readme-deps = import ./readme-deps.nix {inherit pkgs lib self;};
 
