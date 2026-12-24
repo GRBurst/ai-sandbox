@@ -28,6 +28,9 @@ in {
         Path grants belong in the profile JSON, not here -- keeping them in one
         place is what lets the checks assert the isolation invariants against
         the resolved profile rather than against a string.
+
+        Activate credentials with the `credentials` option, not with `--credential`
+        here: rules V14 and V16 do not see these flags, nor `--allow-domain <url>`.
       '';
     };
 
@@ -153,29 +156,34 @@ in {
       };
     };
 
-    # Added to EVERY profile (harness, variant, service), after its own and its pack's grants.
-    profileDefaults = {
-      deny = lib.mkOption {
-        type = with lib.types; listOf str;
-        default = [];
-        description = "Paths every profile denies (defence in depth: Landlock cannot deny inside an allow).";
-      };
-      allow = lib.mkOption {
-        type = with lib.types; listOf str;
-        default = [];
-        description = "Read+write paths every profile is granted.";
-      };
-      read = lib.mkOption {
-        type = with lib.types; listOf str;
-        default = [];
-        description = "Read-only paths every profile is granted.";
-      };
-      readFile = lib.mkOption {
-        type = with lib.types; listOf str;
-        default = [];
-        description = "Read-only single files every profile is granted.";
-      };
-    };
+    # The path grants are added to EVERY profile (harness, variant, service), after its own
+    # and its pack's. The env-filtering and phantom-token options (credential-options.nix:
+    # concrete types, the resolved defaults) are the lowest layer instead: a pack, harness,
+    # service or variant that sets one replaces the list here, or the attrset key.
+    profileDefaults =
+      {
+        deny = lib.mkOption {
+          type = with lib.types; listOf str;
+          default = [];
+          description = "Paths every profile denies (defence in depth: Landlock cannot deny inside an allow).";
+        };
+        allow = lib.mkOption {
+          type = with lib.types; listOf str;
+          default = [];
+          description = "Read+write paths every profile is granted.";
+        };
+        read = lib.mkOption {
+          type = with lib.types; listOf str;
+          default = [];
+          description = "Read-only paths every profile is granted.";
+        };
+        readFile = lib.mkOption {
+          type = with lib.types; listOf str;
+          default = [];
+          description = "Read-only single files every profile is granted.";
+        };
+      }
+      // (import ./credential-options.nix {inherit lib;}).mkDefaultEnvCredOptions;
 
     # A preset of `variants` (variants.nix): the twins are the variants it generates.
     gpu = {
@@ -231,6 +239,9 @@ in {
           the flag *and* `allow_gpu` in the resolved profile, so putting it in
           `nonoArgs` would make every non-GPU alias fail closed instead of
           merely running without a GPU.
+
+          Activate credentials with the `credentials` option, not with `--credential`
+          here: rules V14 and V16 do not see these flags.
         '';
       };
     };

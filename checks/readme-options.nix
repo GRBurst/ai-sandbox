@@ -4,12 +4,15 @@
 # backticked and relative to `programs.aiSandbox`; one row may name several.
 #
 # Leaves, to any depth: an internal option is dropped; a `submodule` option
-# stands for its fields (`<option>.<field>`); an `attrsOf`/`lazyAttrsOf` of a
-# submodule stands for the fields of one entry (`<option>.<name>.<field>`);
-# any other option is a leaf, unless its type nests sub-options this check does not follow
-# (a `listOf`/`nullOr` of a submodule, an `attrsOf` of an `attrsOf` of a submodule, ...):
-# that is an error, not a silent leaf. The sub-options are taken at the option's own
-# location, as the manual does: there a submodule's `_module.args` is internal.
+# stands for its fields (`<option>.<field>`); a `nullOr` wraps the same path;
+# an `attrsOf`/`lazyAttrsOf` whose entry nests sub-options stands for the fields of
+# one entry (`<option>.<name>.<field>`), and a `listOf` whose item nests sub-options
+# for the fields of one item (`<option>.*.<field>`); any other option is a leaf,
+# unless its type is another wrapper that exposes sub-options (`functionTo (submodule
+# ...)`, `coercedTo`, ...): that is an error, not a silent leaf. A type that hides its
+# sub-options (`either str (submodule ...)`) cannot be told from a plain one and stays
+# a leaf, as an `attrsOf anything` (an `extraConfig`) does. The sub-options are taken at
+# the option's own location, as the manual does: there a submodule's `_module.args` is internal.
 {
   pkgs,
   lib,
@@ -30,16 +33,40 @@
       )
       tree);
   isSubmodule = t: t.name == "submodule";
+  # Does this type nest sub-options, directly or through a nesting typeLeaves
+  # follows? Such a type stands for its sub-options' paths, not for itself.
+  hasSubOptions = t:
+    if isSubmodule t
+    then true
+    else if t.name == "nullOr"
+    then hasSubOptions t.nestedTypes.elemType
+    else if lib.elem t.name ["attrsOf" "lazyAttrsOf"]
+    then hasSubOptions t.nestedTypes.elemType
+    else if t.name == "listOf"
+    then hasSubOptions t.nestedTypes.elemType
+    else lib.attrNames (t.getSubOptions []) != [];
+  # The leaf paths of one option: a submodule stands for its fields; a nullOr wraps
+  # the same path; an attrsOf/lazyAttrsOf of a sub-option-nesting entry stands for one
+  # entry's fields (`<name>`); a listOf of a sub-option-nesting item stands for one
+  # item's fields (`*`); anything without sub-options is a leaf. A type nesting
+  # sub-options in a way this does not follow throws, rather than becoming a silent
+  # leaf.
+  typeLeaves = p: loc: t:
+    if isSubmodule t
+    then leaves p (t.getSubOptions loc)
+    else if t.name == "nullOr"
+    then typeLeaves p loc t.nestedTypes.elemType
+    else if lib.elem t.name ["attrsOf" "lazyAttrsOf"] && hasSubOptions t.nestedTypes.elemType
+    then typeLeaves (p ++ ["<name>"]) (loc ++ ["<name>"]) t.nestedTypes.elemType
+    else if t.name == "listOf" && hasSubOptions t.nestedTypes.elemType
+    then typeLeaves (p ++ ["*"]) (loc ++ ["*"]) t.nestedTypes.elemType
+    else if lib.attrNames (t.getSubOptions loc) != []
+    then throw "readme-options: ${lib.concatStringsSep "." p} has type ${t.description} with sub-options this check does not follow; handle that nesting in checks/readme-options.nix"
+    else [(lib.concatStringsSep "." p)];
   optionLeaves = p: o:
     if o.internal or false
     then []
-    else if isSubmodule o.type
-    then leaves p (o.type.getSubOptions o.loc)
-    else if lib.elem o.type.name ["attrsOf" "lazyAttrsOf"] && isSubmodule o.type.nestedTypes.elemType
-    then leaves (p ++ ["<name>"]) (o.type.nestedTypes.elemType.getSubOptions (o.loc ++ ["<name>"]))
-    else if lib.attrNames (o.type.getSubOptions o.loc) != []
-    then throw "readme-options: ${lib.concatStringsSep "." p} has type ${o.type.description} with sub-options this check does not follow; handle that nesting in checks/readme-options.nix"
-    else [(lib.concatStringsSep "." p)];
+    else typeLeaves p o.loc o.type;
   want = leaves [] options.programs.aiSandbox;
 
   lines = lib.splitString "\n" (builtins.readFile "${self}/README.md");

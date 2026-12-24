@@ -17,11 +17,8 @@ import ./grants.nix {inherit lib;}
     default = [];
     description = "groups.exclude: inherited groups unrelated to what the agent needs.";
   };
-  denyVars = lib.mkOption {
-    type = with lib.types; listOf str;
-    default = ["WAYLAND_DISPLAY" "DISPLAY"];
-    description = "Variables stripped so the harness copies through the terminal (OSC 52).";
-  };
+  # denyVars is not declared here: it is one of the env/credential override options
+  # grants.nix adds (a nullable override, default null: inherit).
   readsSharedSkills = lib.mkOption {
     type = lib.types.bool;
     default = false;

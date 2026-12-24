@@ -20,9 +20,9 @@ from them (`profiles/`, `shell/`, `sysctl/`, `services/`, `services-nono/`,
 - `packages.<system>.ai-sandbox-run`: the isolation wrapper (bubblewrap around nono).
 - `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`,
   `shellcheck`, `actionlint`, `run-portable`, `install-sh`, `readme-deps`, `doc-refs`,
-  `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `nono-services`, `existing-flake-example`;
+  `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `phantom-env`, `nono-services`, `existing-flake-example`;
   the module checks (`checks/module`) `fixtures`, `isolation`, `profiles`, `aliases`,
-  `home`, `services`, `variants`, `harnesses`, `profile-unit`, `profile-laws`, `bases`, `prestart`, `prestart-run`, `nixos`.
+  `home`, `services`, `variants`, `harnesses`, `profile-unit`, `profile-laws`, `env-creds`, `bases`, `prestart`, `prestart-run`, `nixos`.
 - `apps.<system>.render`: `nix run .#render` from the checkout writes the generated files for use
   without Nix (`profiles/`, `shell/aliases.d/`, ...) from this module; the `render-*` checks compare them with its output.
 - `legacyPackages.<system>.render-tree`: that output as a store path.
@@ -420,15 +420,52 @@ the Home Manager module's.
 | `editor.readFile` | `[ ]` | Single files every profile may read while the editor grants are on (e.g. a theme mode file). |
 | `enable` | `false` | Run AI agents through the nono sandbox. |
 | `extraAliases` | `{ }` | Additional aliases; one overrides the generated alias of the same name (e.g. for extra `nono run` flags). |
-| `gpu.args` | `[ "--allow-gpu" ]` | Extra `nono run` flags of the GPU aliases only; `--allow-gpu` belongs here, not in `nonoArgs`. |
+| `gpu.args` | `[ "--allow-gpu" ]` | Extra `nono run` flags of the GPU aliases only; `--allow-gpu` belongs here, not in `nonoArgs`. Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags. |
 | `gpu.display` | `true` | Also grant what a windowed GPU application needs (X11 cookie, POSIX shared memory); `false` for headless compute. X11 has no client isolation. |
 | `gpu.enable` | `true` | Generate a GPU twin (`<profile>-gpu`) for each entry of `gpu.variants`, under its own alias; the default aliases stay without GPU. |
 | `gpu.variants` | `claude_gpu`, `opencode_gpu` | GPU alias name mapped to the harness it shadows; the twin extends the base's pack (or its ai-sandbox base), not the base profile. |
 | `harnessProfiles` | read-only | The command of every enabled harness mapped to its profile name, also while the module is off; twins and variants not included. |
 | `harnesses.<name>.allow` | `[ ]` | Read+write paths. |
+| `harnesses.<name>.allowDomain`, `packDefaults.<name>.allowDomain`, `profileDefaults.allowDomain`, `services.<name>.profile.allowDomain`, `variants.<name>.allowDomain` | `null` | `network.allow_domain`: the hosts the sandbox may reach (names, `*.example.com` or `*`, never a URL). With no entry at all (`null` or `[ ]`) egress is **unrestricted**; no egress is `denyDomain = [ "*" ]`. |
 | `harnesses.<name>.allowFile` | `[ ]` | Read+write single files. |
+| `harnesses.<name>.allowVars`, `packDefaults.<name>.allowVars`, `services.<name>.profile.allowVars`, `variants.<name>.allowVars` | `null` | Replace the inherited `allowVars` list whole (`[ ]` included); `null` inherits. A non-empty list is exclusive: only matching variables pass, and `denyVars` still wins. |
+| `harnesses.<name>.caseInsensitiveVars`, `packDefaults.<name>.caseInsensitiveVars`, `services.<name>.profile.caseInsensitiveVars`, `variants.<name>.caseInsensitiveVars` | `null` | Replace the inherited case-insensitive matching; `null` inherits. |
+| `harnesses.<name>.credentialProviders.<name>.apiHosts`, `packDefaults.<name>.credentialProviders.<name>.apiHosts`, `profileDefaults.credentialProviders.<name>.apiHosts`, `services.<name>.profile.credentialProviders.<name>.apiHosts`, `variants.<name>.credentialProviders.<name>.apiHosts` | — | The origins the captured token is injected for; non-empty, each `https://<host>[:<port>]` without a path, a name and no IP address (V11), and none the origin of a token endpoint (V16). |
+| `harnesses.<name>.credentialProviders.<name>.credentialFormat`, `packDefaults.<name>.credentialProviders.<name>.credentialFormat`, `profileDefaults.credentialProviders.<name>.credentialFormat`, `services.<name>.profile.credentialProviders.<name>.credentialFormat`, `variants.<name>.credentialProviders.<name>.credentialFormat` | `null` | Template containing `{}` shaping the token (V8 requires `{}`). |
+| `harnesses.<name>.credentialProviders.<name>.extraConfig`, `packDefaults.<name>.credentialProviders.<name>.extraConfig`, `profileDefaults.credentialProviders.<name>.extraConfig`, `services.<name>.profile.credentialProviders.<name>.extraConfig`, `variants.<name>.credentialProviders.<name>.extraConfig` | `{ }` | Pass-through for `credential_store` and `helpers`; a managed key, a key outside that list or `response_body` fails V10. |
+| `harnesses.<name>.credentialProviders.<name>.injectHeader`, `packDefaults.<name>.credentialProviders.<name>.injectHeader`, `profileDefaults.credentialProviders.<name>.injectHeader`, `services.<name>.profile.credentialProviders.<name>.injectHeader`, `variants.<name>.credentialProviders.<name>.injectHeader` | `null` | The header the captured token is injected into. |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.host`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.host`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.host`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.host`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.host` | — | The token endpoint's origin, `https://<host>[:<port>]` without a path, a name and no IP address (V11), and not the origin of an API host, an `upstream` or an active built-in service (V16). List every endpoint that returns tokens to the client. |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.path`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.path`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.path`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.path`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.path` | — | The token endpoint's exact path: it starts with `/` and has no wildcard, query or fragment, and the same host and path occur once in the profile (V11). |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.requestBody`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.requestBody`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.requestBody`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.requestBody`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.requestBody` | `null` | The request body shape sent to the token endpoint: `auto`, `json` or `form`. |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields` | `[ ]` | The fields of the token request (e.g. `refresh_token`) in which nono replaces a phantom token by the real one before it forwards the request; every other field is forwarded as it is. |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format` | `null` | Template containing `{}`; needs `kind = "opaque"` (V11). |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind` | `"opaque"` | Whether the field is an opaque string or a JWT (`jwt`). |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path` | — | The field's dotted path inside the JSON token response; non-empty, and the list itself non-empty (V11). List **every** field that carries a token: an unlisted one reaches the sandbox as the real token (nono refuses the response only for an unlisted `access_token`, `refresh_token` or `id_token`). A path cannot run through a JSON array: nono 0.80.0 neither replaces nor refuses such a field, so the real token passes. |
+| `harnesses.<name>.credentialProviders.<name>.type`, `packDefaults.<name>.credentialProviders.<name>.type`, `profileDefaults.credentialProviders.<name>.type`, `services.<name>.profile.credentialProviders.<name>.type`, `variants.<name>.credentialProviders.<name>.type` | `"oauth_capture"` | The provider type; the only one nono 0.80.0 knows. |
+| `harnesses.<name>.credentialRoutes.<name>.baseUrlEnvVar`, `packDefaults.<name>.credentialRoutes.<name>.baseUrlEnvVar`, `profileDefaults.credentialRoutes.<name>.baseUrlEnvVar`, `services.<name>.profile.credentialRoutes.<name>.baseUrlEnvVar`, `variants.<name>.credentialRoutes.<name>.baseUrlEnvVar` | `null` | The environment variable naming the proxy's base URL on the route. nono captures and swaps no phantom token there. It also answers 407 to a request without its own proxy login, and ordinary clients send that to this address only when some upstream or API host of the profile is on loopback. So let OAuth clients use the real `https://` address. Do not take the `<NAME>_BASE_URL` of another entry: that is one variable for two addresses, and only one arrives. |
+| `harnesses.<name>.credentialRoutes.<name>.envVar`, `packDefaults.<name>.credentialRoutes.<name>.envVar`, `profileDefaults.credentialRoutes.<name>.envVar`, `services.<name>.profile.credentialRoutes.<name>.envVar`, `variants.<name>.credentialRoutes.<name>.envVar` | `null` | No effect in nono 0.80.0, which sets no variable for a route's phantom token: the client gets that token from the token endpoint. The variable of the route's address is `baseUrlEnvVar`. |
+| `harnesses.<name>.credentialRoutes.<name>.extraConfig`, `packDefaults.<name>.credentialRoutes.<name>.extraConfig`, `profileDefaults.credentialRoutes.<name>.extraConfig`, `services.<name>.profile.credentialRoutes.<name>.extraConfig`, `variants.<name>.credentialRoutes.<name>.extraConfig` | `{ }` | Pass-through for `endpoint_policy`; a managed key, a key outside that list or `response_body` fails V10. |
+| `harnesses.<name>.credentialRoutes.<name>.provider`, `packDefaults.<name>.credentialRoutes.<name>.provider`, `profileDefaults.credentialRoutes.<name>.provider`, `services.<name>.profile.credentialRoutes.<name>.provider`, `variants.<name>.credentialRoutes.<name>.provider` | — | The key of `credentialProviders` this route binds; an unknown key fails V12, a provider without a route fails V13. |
+| `harnesses.<name>.credentialRoutes.<name>.upgrades.*.origin`, `packDefaults.<name>.credentialRoutes.<name>.upgrades.*.origin`, `profileDefaults.credentialRoutes.<name>.upgrades.*.origin`, `services.<name>.profile.credentialRoutes.<name>.upgrades.*.origin`, `variants.<name>.credentialRoutes.<name>.upgrades.*.origin` | — | The origin a WebSocket may be opened to; one of the provider's `apiHosts` (V12). `upgrades` is an allowlist: the route lets no other WebSocket through, and none with `[ ]`. |
+| `harnesses.<name>.credentialRoutes.<name>.upgrades.*.path`, `packDefaults.<name>.credentialRoutes.<name>.upgrades.*.path`, `profileDefaults.credentialRoutes.<name>.upgrades.*.path`, `services.<name>.profile.credentialRoutes.<name>.upgrades.*.path`, `variants.<name>.credentialRoutes.<name>.upgrades.*.path` | — | The exact path (no wildcards) the WebSocket may be opened on, starting with `/` (V12). |
+| `harnesses.<name>.credentials`, `packDefaults.<name>.credentials`, `profileDefaults.credentials`, `services.<name>.profile.credentials`, `variants.<name>.credentials` | `null` | `network.credentials`: `null` inherits (the lower layer's, then the extended profile's), `[ ]` clears it, a non-empty list activates those routes plus every auto-activating `customCredentials` entry; `[ ]` with activating entries fails V2. |
+| `harnesses.<name>.customCredentials.<name>.activate`, `packDefaults.<name>.customCredentials.<name>.activate`, `profileDefaults.customCredentials.<name>.activate`, `services.<name>.profile.customCredentials.<name>.activate`, `variants.<name>.customCredentials.<name>.activate` | `true` | Add this credential's route key to `network.credentials` (Nix-only coupling; the key is stripped from the JSON). |
+| `harnesses.<name>.customCredentials.<name>.credentialFormat`, `packDefaults.<name>.customCredentials.<name>.credentialFormat`, `profileDefaults.customCredentials.<name>.credentialFormat`, `services.<name>.profile.customCredentials.<name>.credentialFormat`, `variants.<name>.customCredentials.<name>.credentialFormat` | `null` | Template containing `{}` shaping the token (V8 requires `{}`). |
+| `harnesses.<name>.customCredentials.<name>.credentialKey`, `packDefaults.<name>.customCredentials.<name>.credentialKey`, `profileDefaults.customCredentials.<name>.credentialKey`, `services.<name>.profile.customCredentials.<name>.credentialKey`, `variants.<name>.customCredentials.<name>.credentialKey` | `null` | Keystore name, or an `env://`, `file://`, `op://`, `bw://`, `keyring://`, `apple-password://` or `cmd://` source. Every source but `env://` needs `envVar` (V7). The variable of an `env://` source, and `BW_SESSION` with a `bw://` one, is denied to the sandbox, whatever `denyVars` says. `cmd://` also needs a `credential_capture` entry the extended profile declares. |
+| `harnesses.<name>.customCredentials.<name>.endpointRules.*.method`, `packDefaults.<name>.customCredentials.<name>.endpointRules.*.method`, `profileDefaults.customCredentials.<name>.endpointRules.*.method`, `services.<name>.profile.customCredentials.<name>.endpointRules.*.method`, `variants.<name>.customCredentials.<name>.endpointRules.*.method` | — | The HTTP method the rule allows (`*` is any). Rules limit the credential, **not the traffic**: over HTTPS, a request that matches none still reaches the upstream, without the credential. To refuse it, use `extraConfig.endpoint_policy` instead (V15; example below). |
+| `harnesses.<name>.customCredentials.<name>.endpointRules.*.path`, `packDefaults.<name>.customCredentials.<name>.endpointRules.*.path`, `profileDefaults.customCredentials.<name>.endpointRules.*.path`, `services.<name>.profile.customCredentials.<name>.endpointRules.*.path`, `variants.<name>.customCredentials.<name>.endpointRules.*.path` | — | The path the rule allows; `*` matches one segment, `**` any number. |
+| `harnesses.<name>.customCredentials.<name>.envVar`, `packDefaults.<name>.customCredentials.<name>.envVar`, `profileDefaults.customCredentials.<name>.envVar`, `services.<name>.profile.customCredentials.<name>.envVar`, `variants.<name>.customCredentials.<name>.envVar` | `null` | The phantom token's environment variable name; required for the `op://`, `bw://`, `apple-password://`, `keyring://`, `file://` and `cmd://` schemes (V7). With an `env://` source and no `envVar` the sandbox gets no variable at all; it may be the source's own name. |
+| `harnesses.<name>.customCredentials.<name>.extraConfig`, `packDefaults.<name>.customCredentials.<name>.extraConfig`, `profileDefaults.customCredentials.<name>.extraConfig`, `services.<name>.profile.customCredentials.<name>.extraConfig`, `variants.<name>.customCredentials.<name>.extraConfig` | `{ }` | Pass-through for the niche nono 0.80.0 keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list or `response_body` fails V10, an `endpoint_policy` next to `endpointRules` V15. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`. |
+| `harnesses.<name>.customCredentials.<name>.injectHeader`, `packDefaults.<name>.customCredentials.<name>.injectHeader`, `profileDefaults.customCredentials.<name>.injectHeader`, `services.<name>.profile.customCredentials.<name>.injectHeader`, `variants.<name>.customCredentials.<name>.injectHeader` | `null` | The header the token is injected into; only with `injectMode = "header"` (V9). |
+| `harnesses.<name>.customCredentials.<name>.injectMode`, `packDefaults.<name>.customCredentials.<name>.injectMode`, `profileDefaults.customCredentials.<name>.injectMode`, `services.<name>.profile.customCredentials.<name>.injectMode`, `variants.<name>.customCredentials.<name>.injectMode` | `"header"` | How nono injects the token: `header`, `url_path`, `query_param` or `basic_auth`. |
+| `harnesses.<name>.customCredentials.<name>.pathPattern`, `packDefaults.<name>.customCredentials.<name>.pathPattern`, `profileDefaults.customCredentials.<name>.pathPattern`, `services.<name>.profile.customCredentials.<name>.pathPattern`, `variants.<name>.customCredentials.<name>.pathPattern` | `null` | Path pattern containing `{}`; required with `injectMode = "url_path"` (V9). |
+| `harnesses.<name>.customCredentials.<name>.pathReplacement`, `packDefaults.<name>.customCredentials.<name>.pathReplacement`, `profileDefaults.customCredentials.<name>.pathReplacement`, `services.<name>.profile.customCredentials.<name>.pathReplacement`, `variants.<name>.customCredentials.<name>.pathReplacement` | `null` | Replacement path; only with `injectMode = "url_path"` (V9). |
+| `harnesses.<name>.customCredentials.<name>.queryParamName`, `packDefaults.<name>.customCredentials.<name>.queryParamName`, `profileDefaults.customCredentials.<name>.queryParamName`, `services.<name>.profile.customCredentials.<name>.queryParamName`, `variants.<name>.customCredentials.<name>.queryParamName` | `null` | Query parameter name; required with `injectMode = "query_param"` (V9). |
+| `harnesses.<name>.customCredentials.<name>.redeemPhantoms`, `packDefaults.<name>.customCredentials.<name>.redeemPhantoms`, `profileDefaults.customCredentials.<name>.redeemPhantoms`, `services.<name>.profile.customCredentials.<name>.redeemPhantoms`, `variants.<name>.customCredentials.<name>.redeemPhantoms` | `[ ]` | Names of credentials, not tokens: a phantom token of one of them, sent by the caller in a request header, is replaced by the real one on this route. Cannot ride `aws_auth` or `spiffe` (V6). |
+| `harnesses.<name>.customCredentials.<name>.upstream`, `packDefaults.<name>.customCredentials.<name>.upstream`, `profileDefaults.customCredentials.<name>.upstream`, `services.<name>.profile.customCredentials.<name>.upstream`, `variants.<name>.customCredentials.<name>.upstream` | — | The upstream the phantom token is injected for: `https://<host>[:<port>][/<path>]`, or `http://` on `127.0.0.1`, `localhost` or `[::1]`; no `user@`, `?`, `#`, backslash or whitespace (V3). A non-loopback IP literal fails V4. |
 | `harnesses.<name>.deny` | `[ ]` | Paths denied on top of `profileDefaults.deny`. |
-| `harnesses.<name>.denyVars` | `[ "WAYLAND_DISPLAY" "DISPLAY" ]` | Variables stripped, so the harness copies through the terminal (OSC 52). |
+| `harnesses.<name>.denyDomain`, `packDefaults.<name>.denyDomain`, `profileDefaults.denyDomain`, `services.<name>.profile.denyDomain`, `variants.<name>.denyDomain` | `null` | `network.deny_domain`: the hosts the sandbox may not reach, whatever `allowDomain` says; `[ "*" ]` blocks all egress. |
+| `harnesses.<name>.denyVars`, `packDefaults.<name>.denyVars`, `services.<name>.profile.denyVars`, `variants.<name>.denyVars` | `null` | Replace the inherited `denyVars` list whole (`[ ]` included), so repeat what must stay denied; `null` inherits. On a variant with `x11`, an inherited list loses `DISPLAY`; an explicit variant list does not. The variables that hold the secrets of `customCredentials` are always added. |
 | `harnesses.<name>.enable` | `true` | Generate this harness's profile and aliases. |
 | `harnesses.<name>.exclude` | `[ ]` | `groups.exclude`: inherited groups unrelated to what the agent needs. |
 | `harnesses.<name>.include` | `[ ]` | `groups.include` for packs whose own group list is incomplete on NixOS. |
@@ -439,25 +476,29 @@ the Home Manager module's.
 | `harnesses.<name>.read` | `[ ]` | Read-only paths. |
 | `harnesses.<name>.readFile` | `[ ]` | Read-only single files. |
 | `harnesses.<name>.readsSharedSkills` | `false` | Add a read grant on `sharedSkillsDir` (the harness scans it and its pack does not grant it). |
-| `harnesses.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`). |
+| `harnesses.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `harnesses.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
 | `isolation.bwrap` | `null` | The bwrap the isolation runs: an absolute path or a package providing `bin/bwrap`; `null` is the store's bubblewrap. For a host where that bwrap fails and another works with the same arguments. |
 | `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, sockets, other processes and the host `/tmp`; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
 | `isolation.layers` | all seven | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`); `AI_SANDBOX_RELAX` turns them off for one run. |
 | `nono.enable` | `true` | Run the generated aliases and `render.command` through nono. `false`, which needs `isolation.enable = false` too, runs every harness without any sandbox (the private `TMPDIR` and `preStart` stay); profiles, services and packages are unchanged. Nix only. |
-| `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. |
+| `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags. |
 | `packDefaults.<name>.allow` | `[ ]` | Read+write paths of every profile of the pack `<name>`. |
 | `packDefaults.<name>.allowFile` | `[ ]` | Read+write single files of every profile of the pack. |
 | `packDefaults.<name>.deny` | `[ ]` | Paths denied on top of `profileDefaults.deny`. |
 | `packDefaults.<name>.read` | `[ ]` | Read-only paths of every profile of the pack. |
 | `packDefaults.<name>.readFile` | `[ ]` | Read-only single files of every profile of the pack. |
-| `packDefaults.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`). |
+| `packDefaults.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `packDefaults.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
 | `package` | `pkgs.nono` | The nono sandbox CLI. |
 | `profileDefaults.allow` | `[ ]` | Read+write paths every profile is granted. |
+| `profileDefaults.allowVars` | `[ ]` | An exclusive allowlist of environment variables (`*` is a wildcard): when non-empty, only matching variables pass, so list `HOME` and `PATH` too, and `denyVars` still wins. `[ ]` is no allowlist (every variable not denied passes). A higher layer's list replaces this one. |
+| `profileDefaults.caseInsensitiveVars` | `false` | Match the allow and deny lists case-insensitively. |
 | `profileDefaults.deny` | `[ ]` | Paths every profile denies (Landlock cannot deny inside an allow). |
+| `profileDefaults.denyVars` | `[ "WAYLAND_DISPLAY" "DISPLAY" ]` | Environment variables stripped from every profile whose higher layers set no `denyVars`: a list set there replaces this one, so repeat what must stay denied. The default makes the harness copy through the terminal (OSC 52). `denyVars` beats `allowVars`. The variables that hold the secrets of `customCredentials` are always added. |
 | `profileDefaults.read` | `[ ]` | Read-only paths every profile is granted. |
 | `profileDefaults.readFile` | `[ ]` | Read-only single files every profile is granted. |
+| `profileDefaults.setVars` | `{ }` | Environment variables set inside every sandbox (nono expands `$XDG_*` and `$HOME`); a higher layer can replace or delete a key. |
 | `projectsDir` | `"$HOME/projects"` | The services' static work tree, spelled `$HOME`-relative as nono expands it. |
 | `render.command` | read-only | Renders a sandboxed command line (`{command, profile, ...}`) to the string an alias holds; for helpers that run a harness in another harness's profile. |
 | `runPackage` | read-only | The `ai-sandbox-run` wrapper built from `package`, `isolation.layers` and `isolation.bwrap`; for modules that start a sandboxed command outside the aliases. |
@@ -472,14 +513,13 @@ the Home Manager module's.
 | `services.<name>.profile.allow` | `[ ]` | Read+write paths. |
 | `services.<name>.profile.allowFile` | `[ ]` | Read+write single files. |
 | `services.<name>.profile.deny` | `[ ]` | Paths denied on top of `profileDefaults.deny`. |
-| `services.<name>.profile.denyVars` | `[ "WAYLAND_DISPLAY" "DISPLAY" ]` | Variables stripped, so the harness copies through the terminal (OSC 52). |
 | `services.<name>.profile.exclude` | `[ ]` | `groups.exclude`: inherited groups unrelated to what the agent needs. |
 | `services.<name>.profile.include` | `[ ]` | `groups.include` for packs whose own group list is incomplete on NixOS. |
 | `services.<name>.profile.pack` | — | The nono registry pack the service's profile extends (its single `extends` entry); `nolabs-ai/claude` and `nolabs-ai/opencode` are re-based as `ai-sandbox-claude` and `ai-sandbox-opencode`. |
 | `services.<name>.profile.read` | `[ ]` | Read-only paths. |
 | `services.<name>.profile.readFile` | `[ ]` | Read-only single files. |
 | `services.<name>.profile.readsSharedSkills` | `false` | Add a read grant on `sharedSkillsDir`. |
-| `services.<name>.profile.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`). |
+| `services.<name>.profile.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `services.<name>.profile.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
 | `services.<name>.proxy.enable` | `true` | Front the backend with a compressing Caddy proxy on `listenPort`. |
 | `services.<name>.proxy.listenAddress` | `"127.0.0.1"` | Address the proxy binds: an IPv4 or IPv6 address; the default serves this machine only, `"0.0.0.0"` (the one spelling of every interface) exposes the agent. |
@@ -499,13 +539,207 @@ the Home Manager module's.
 | `variants.<name>.deny` | `[ ]` | Paths denied on top of `profileDefaults.deny`. |
 | `variants.<name>.gitDirs` | `[ ]` | Git dirs besides the project's `.git` this variant writes to (a bare repository): the isolation holds their hooks, config and `info/` read-only. Grants nothing; needs the isolation's `git` layer; no `<alias>_nono` twin. See [Extra git directories](#extra-git-directories). |
 | `variants.<name>.harness` | — | The harness (key of `harnesses`) this variant is layered on. |
-| `variants.<name>.nonoArgs` | `[ ]` | Extra `nono run` flags of this variant's alias only. |
+| `variants.<name>.nonoArgs` | `[ ]` | Extra `nono run` flags of this variant's alias only. Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags. |
 | `variants.<name>.read` | `[ ]` | Read-only paths. |
 | `variants.<name>.readFile` | `[ ]` | Read-only single files. |
-| `variants.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`). |
+| `variants.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `variants.<name>.suffix` | — | Appended to the harness's profile name (`<profileName>-<suffix>`); variants of one harness with the same suffix share the profile. |
 | `variants.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
 | `variants.<name>.x11` | `false` | A windowed application: X11 cookie, POSIX shared memory, `DISPLAY` kept, the X socket dir bound in (`--x11`). X11 has no client isolation. |
+
+### Environment filtering and phantom tokens
+
+The ten env/credential options (`allowVars`, `denyVars`, `caseInsensitiveVars`,
+`setVars`, `credentials`, `allowDomain`, `denyDomain`, `customCredentials`,
+`credentialProviders`, `credentialRoutes`) sit on five surfaces: `profileDefaults`,
+`packDefaults.<name>`, `harnesses.<name>`, `services.<name>.profile` and
+`variants.<name>`. Every emitted harness, service and variant profile resolves them
+in one pass, the highest layer winning:
+
+- Lists are replaced whole, never unioned: a higher layer's list (an explicit `[ ]`
+  included) replaces the lower one, and `null` inherits. So `profileDefaults` and
+  `packDefaults.<name>` are defaults here, not a floor: a harness, service or variant
+  with a `denyVars` or `denyDomain` of its own drops theirs. (Their path and socket
+  grants are added instead.)
+- nono's own `extends` only adds: it joins the `allow_vars`, `deny_vars`,
+  `allow_domain`, `deny_domain` and `credentials` of the extended profile (the
+  registry pack or its ai-sandbox base) with the module's lists, and keeps its
+  credential entries. Where the pack declares such a list, yours is not the whole one.
+  Only `credentials = [ ]` clears what the extended profile declares.
+- A higher layer cannot return a list to `null`, and rarely needs to: nono treats an
+  empty domain list like an absent one. Only `credentials = [ ]` differs (above); to
+  keep the extended profile's routes, list them by name.
+- Attrsets are tombstone maps: a `null` entry deletes the key inherited from a lower
+  layer (`customCredentials.<name> = null`, `setVars.<name> = null`), not one the
+  extended profile declares. An entry is replaced whole, not field by field: a variant
+  that restates a credential without its `endpointRules` drops them.
+- `setVars` resolves over five layers, bottom first: the module's cache vars,
+  `profileDefaults.setVars`, `packDefaults.<name>.setVars`, the harness/service
+  `setVars`, the variant `setVars`; with the editor grants on, the emitter's
+  `XDG_RUNTIME_DIR` wins over all of them.
+- `denyVars` beats `allowVars`: a denied variable never passes, however it is
+  allowed. On a variant with `x11 = true` and no `denyVars` of its own, `DISPLAY`
+  leaves the inherited list; an explicit variant `denyVars` keeps it.
+- The variable an `env://<NAME>` credential is read from holds the real secret, and nono
+  hands it to the sandbox unless it is denied. So the module adds `<NAME>` to the emitted
+  `deny_vars`, for `credentialKey` and for any `env://` string in `extraConfig`, also
+  while the credential is inactive and under `denyVars = [ ]`. `envVar` may be the same
+  name: the sandbox then finds the phantom token there. A profile that needs the real
+  variable deletes the credential (`customCredentials.<name> = null`). nono does the
+  same by itself for the active built-in services that read a variable (`anthropic`,
+  `github`, `gitlab`).
+- Two more kinds of credential read nono's own environment, and the module denies their
+  variables in the same way: `extraConfig.aws_auth` (`AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, and for the
+  credentials of a container `AWS_CONTAINER_AUTHORIZATION_TOKEN`,
+  `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` and `AWS_CONTAINER_CREDENTIALS_FULL_URI`) and a
+  `bw://` source (`BW_SESSION`, which opens the whole vault). nono still signs with the real
+  AWS keys. A client that refuses to start without keys gets dummies, because `setVars` wins
+  over `denyVars`:
+  `setVars = {AWS_ACCESS_KEY_ID = "dummy"; AWS_SECRET_ACCESS_KEY = "dummy";}`.
+- Not covered, so deny them yourself: the variables of credentials that only the extended
+  profile declares, and secrets that nono itself does not need, such as
+  `AWS_BEARER_TOKEN_BEDROCK`, or `BW_CLIENTSECRET` and `BW_PASSWORD`, which open the same
+  vault. Files (the AWS configuration, a vault) are a matter of the path grants, not of
+  variables.
+- `allowVars = [ ]` means no allowlist: every variable not denied passes (the
+  module emits no `allow_vars` for `[ ]`).
+- Egress: with no `allowDomain` entry anywhere (`null` or `[ ]`) every host is
+  reachable, so `[ ]` on a higher layer drops the inherited list and opens egress.
+  `denyDomain = [ "*" ]` blocks all of it, credential routes included (name lookups
+  through the host's resolver still work).
+- A `credentialRoutes` entry turns the allowlist on: without `allowDomain`, only the
+  provider's hosts and the upstreams of active credentials stay reachable. Add
+  `allowDomain = [ "*" ]` to keep egress open.
+- `allowDomain` takes host names only. Rules on method and path (L7) can still reach
+  nono through an extended profile, or an `--allow-domain https://<host>/<path>` flag
+  in `nonoArgs`. Do not put one on the origin of a token endpoint (V16, which does not see
+  flags), nor on a provider's `apiHosts`: nono 0.80.0 then sends a
+  request that matches the rule with the phantom token unswapped (authentication
+  fails), and lets one that does not match through with the real token. Restrict such
+  a host on the route instead (this does not cover the token endpoint):
+
+  ```nix
+  credentialRoutes.<name>.extraConfig.endpoint_policy = {
+    default.decision = "deny";
+    allow = [{method = "POST"; path = "/v1/messages";}];
+  };
+  ```
+- `endpointRules` decide which requests get the credential, not which requests pass. Over
+  HTTPS a request that matches no rule goes to the upstream without the credential, body
+  included; only through the `<NAME>_BASE_URL` address nono refuses it. A policy with a
+  default `deny` refuses it on both ways (403), and takes the place of the rules (V15):
+
+  ```nix
+  customCredentials.<name>.extraConfig.endpoint_policy = {
+    default.decision = "deny";
+    allow = [{method = "GET"; path = "/v1/models";}];
+  };
+  ```
+
+  Rules and policies see the path the client asks for. Through `<NAME>_BASE_URL` that is
+  the part after the upstream's own path: for an upstream `https://<host>/v1`, `/models`.
+  So with such an upstream a `deny` rule for `/v1/admin` alone does not hold there: write
+  it in both forms, `/v1/admin` and `/admin`, or use a default `deny` as above.
+
+  Path rules, `endpointRules` and `endpoint_policy` alike, limit ordinary clients. They are
+  no security boundary against a hostile program in the sandbox: give the credential itself
+  no more rights than that program may have.
+
+Fail-closed rules: every violation is a Home Manager assertion naming the emitted
+profile and the rule, `ai-sandbox (<profile>): V<n>: <detail>`, and validation runs
+while `programs.aiSandbox.enable` is on:
+
+- V1: `setVars` sets neither `PATH` nor a `NONO_*` key; nono reserves them.
+- V2: with `credentials = [ ]`, no `customCredentials` entry activates.
+- V3: a custom credential's `upstream` is `https://<host>[:<port>][/<path>]`, or the same
+  with `http://` on `127.0.0.1`, `localhost` or `[::1]`. The host is a DNS name
+  (punycode for an international one) or a plain IP literal, in no other numeric
+  spelling; there is no `user@`, `?`, `#`, backslash or whitespace. The message does
+  not repeat the rejected value, which may hold a secret (nor does V11's).
+- V4: an https `upstream` on an IP literal uses `127.0.0.1` or `[::1]`. A name that
+  resolves to another address is not checked.
+- V5: at most one auth source (`credentialKey`, `extraConfig.auth`,
+  `extraConfig.aws_auth`, `extraConfig.spiffe`) and at least one unless
+  `redeemPhantoms` is set; `credentialKey` is non-empty.
+- V6: `redeemPhantoms` is not combined with `extraConfig.aws_auth` or
+  `extraConfig.spiffe`.
+- V7: a `credentialKey` with an `op://`, `bw://`, `apple-password://`, `keyring://`,
+  `file://` or `cmd://` scheme needs `envVar`.
+- V8: `credentialFormat` contains `{}`.
+- V9: the fields fit the `injectMode`: `url_path` needs `pathPattern` with `{}`,
+  `query_param` needs `queryParamName`, `injectHeader` is set only with `header`,
+  `pathReplacement` only with `url_path`.
+- V10: `extraConfig` carries only the keys its table row lists. A managed key (one
+  with an option of its own), any other key, and `response_body` (a nono 0.81.0 key)
+  at any depth fail; `tls_client_cert` and `tls_client_key` are set together.
+- V11: provider names match `[A-Za-z0-9_-]+`; `tokenEndpoints`, `apiHosts` and
+  `responseFields` are non-empty; `apiHosts` and endpoint hosts are
+  `https://<host>[:<port>]` without a path, the host a DNS name as in V3 or `localhost`,
+  but no IP address, loopback included: one address has several spellings, which V16
+  cannot compare. A response field path is non-empty, and its `format` needs
+  `kind = "opaque"` and contains `{}`. An endpoint path starts with `/` and has only the
+  characters of a request path: no `*`, `?`, `#`, brace, backslash or whitespace. No host
+  and path occur twice, in one provider or in two. nono compares the path as a string and
+  uses one endpoint per host and path, so otherwise the sandbox can get the real token.
+- V12: route names match `[A-Za-z0-9_-]+`; `provider` is a key of
+  `credentialProviders`; upgrade origins are the provider's `apiHosts`; upgrade
+  paths start with `/`.
+- V13: every `credentialProviders` entry has a `credentialRoutes` entry in the same
+  profile. Without one nono does not capture the provider's tokens, and the sandbox
+  gets the real ones. A variant that deletes a route with `null` therefore deletes
+  its provider too, and a provider in `profileDefaults` needs its route there as well:
+  with the route on one harness only, every other profile fails.
+- V14: nono keeps credentials and routes under one set of names, and with a shared name it
+  sends the credential's secret to the provider's host. So no `credentialRoutes` name is
+  one of the resolved `credentials` (built-in services such as `github` included) or a key
+  of `customCredentials`, active or not. A route `r` whose provider has several `apiHosts`
+  counts as `r_0`, `r_1`, ..., which no other route may be called either.
+  `customCredentials` names match `[A-Za-z0-9_-]+`. Names that only the extended profile
+  declares are not checked. Names that differ only in case (`API` and `api`) are refused
+  as well, among credentials too: nono names the address of both `API_BASE_URL`.
+  A `baseUrlEnvVar` that repeats such a name is not refused: one variable then stands for
+  two addresses, and only one arrives. Flags are not seen either, see below.
+- V15: `endpointRules` and `extraConfig.endpoint_policy` are not set together: nono would
+  ignore the rules.
+- V16: no token endpoint, of any provider, has the origin (host and port) of an `apiHosts`
+  entry, of a `customCredentials` `upstream`, active or not, or of one of nono's built-in
+  services that the resolved `credentials` activate (`anthropic`, `gemini`, `github`,
+  `gitlab`, `google-ai`, `openai`; a custom credential of that name takes its place). nono
+  0.80.0 captures tokens only on the HTTPS way, not through the `<NAME>_BASE_URL` address it
+  gives every route, so the sandbox could get the real token. A provider whose API and token
+  endpoint share an origin is therefore not supported for now. Not checked: what only the
+  extended profile activates or declares, two names of one server, and flags, see below.
+
+V14 and V16 read the options, not the command line. They do not see `--credential <name>` and
+`--allow-domain <url>` in `nonoArgs`, `variants.<name>.nonoArgs` or `gpu.args`, the same flags
+typed by hand, or the variables `NONO_CREDENTIAL` and `NONO_ALLOW_DOMAIN` in your environment:
+
+- A credential activated that way under the name of a route is the case of V14: nono can send
+  the credential's secret to the provider's host.
+- A credential activated that way, or a URL allowed that way, on the origin of a token endpoint
+  is the case of V16: the sandbox can get the real token.
+
+So activate credentials, built-in services included, with the `credentials` option, which is
+checked.
+
+Consumer notes — four behaviour changes on upgrade:
+
+- On a colliding `setVars` key the harness/service now beats `packDefaults` (the
+  order above); an expression that expected `packDefaults.<name>.setVars` to win
+  over a harness's value must move to a higher layer.
+- `harnesses.<name>.denyVars` and `services.<name>.profile.denyVars` read back as
+  `null` (the inherit default) instead of the display list; an expression that
+  appended to them must use `profileDefaults.denyVars`.
+- `denyVars = lib.mkOptionDefault [ ... ]` on a harness or service, which added to that
+  list, is now a type error ("defined both null and not null"): write the whole list, or
+  add to `profileDefaults.denyVars`.
+- `setVars.PATH` or a `setVars.NONO_*` key fails the whole evaluation (V1). Before, only
+  nono refused that one profile, when it was started.
+
+A `cmd://<name>` key needs a `credential_capture` entry in the extended profile;
+this module has no option for it, so it works only when the pack's profile declares
+one.
 
 ## Ports
 

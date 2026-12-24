@@ -24,6 +24,14 @@
   # mode file (read-only, single file; silently falls back to light).
   emitProfile = import ./profile.nix {inherit lib;};
 
+  # The four-layer env/credential resolution (profile-merge.nix) and the fail-closed
+  # validation of the resolved state (profile-validate.nix, rules V1 and V3-V16; V2
+  # comes from the resolver). One pass per emitted profile, bound in `emitted` below;
+  # the raw layer fields are read by envCredNames.
+  profileMerge = import ./profile-merge.nix {inherit lib;};
+  profileValidate = import ./profile-validate.nix {inherit lib;};
+  envCredNames = (import ./credential-options.nix {inherit lib;}).envCredNames;
+
   # The packs ai-sandbox re-bases (./bases.nix): a profile of such a pack extends the base,
   # the pack's profile without its grants on the harness's own config. The pack stays the
   # profile's identity (packDefaults, the pin, the required pull).
@@ -92,31 +100,12 @@
     NODE_COMPILE_CACHE = "${sandboxCacheDir command}/node-compile-cache";
   };
 
-  # Stripped so the harnesses copy through the TERMINAL (OSC 52) instead of
-  # wl-copy/xclip. The display sockets are unusable in here anyway -- the
-  # Wayland one sits under the real XDG_RUNTIME_DIR, which the isolation
-  # hides, and /tmp/.X11-unix is not in the private /tmp (display GPU twins
-  # excepted) -- but while the variables are set pi picks wl-copy, fails, and
-  # never falls back: its copyToClipboard emits OSC 52 only when it sees no
-  # display at all.
-  #
-  # OSC 52 is what makes this user-only. The sequence goes to the harness's own
-  # stdout; the agent's tool subprocesses have no controlling tty (/dev/tty ->
-  # ENXIO), so they cannot emit one; with the terminal limited to OSC 52 copy
-  # (Alacritty: OnlyCopy), nothing can read the clipboard back that way.
-  # Paste stays the terminal's own Ctrl+Shift+V.
-  #
-  # Not the boundary itself: Landlock below ABI 9 does not mediate connect() on
-  # pathname UNIX sockets, so nono alone leaves them reachable by absolute path.
-  # The namespace isolation (ai-sandbox-run, `session` layer) is what hides
-  # them; under an `<alias>_nono` twin or AI_SANDBOX_RELAX=session they are
-  # reachable again. This only makes the harness choose the channel that works.
-  sandboxDisplayVars = ["WAYLAND_DISPLAY" "DISPLAY"];
-
   # The profile arguments of a harness, from its options (./harnesses.nix); the
   # shared skills dir is added for the harnesses that scan it and whose pack does not grant it.
+  # The env/credential fields (setVars, denyVars and the other eight) are not carried
+  # here: `emitted` resolves them in one pass over the raw layers below.
   harnessSpec = h: {
-    inherit (h) pack include exclude allow allowFile readFile setVars deny unixSocketSubtreeBind denyVars;
+    inherit (h) pack include exclude allow allowFile readFile deny unixSocketSubtreeBind;
     read = h.read ++ lib.optional h.readsSharedSkills sharedSkillsDir;
   };
 
@@ -146,6 +135,29 @@
 
   baseProfileName = command: allSandboxProfiles.${command};
 
+  # The raw ten env/credential fields of every harness and of every enabled service's
+  # profile -- the layers the resolver reads, before any pack or variant is applied.
+  # Same keys as sandboxSpecs; envCredOf reads it strictly, so a drift throws instead of
+  # emitting a profile without its own layer.
+  rawEnvCreds =
+    lib.mapAttrs (_: s: lib.getAttrs envCredNames s) scfg.harnesses
+    // lib.mapAttrs (_: s: lib.getAttrs envCredNames s.profile) services;
+
+  # One pass of the four-layer resolution for one emitted profile: profileDefaults,
+  # the pack, the raw harness/service layer, the variant (when there is one) and the
+  # cache vars at the bottom, with the x11 DISPLAY rule for variants. `errors` is the
+  # resolver's V2; it never reaches the emitter, only the assertions below.
+  envCredOf = command: variant: x11: let
+    pack = scfg.packDefaults.${sandboxSpecs.${command}.pack} or {};
+  in
+    profileMerge.resolveLayerEnvCreds {
+      defaults = scfg.profileDefaults;
+      inherit pack;
+      spec = rawEnvCreds.${command};
+      inherit variant x11;
+      cacheVars = sandboxCacheVars command;
+    };
+
   # The TMPDIR grant, the cache grant and the cache-var pins are added here
   # rather than in each spec so they cannot be forgotten for a CLI added later,
   # and so the GPU twins inherit them.
@@ -169,8 +181,6 @@
       readFile = (spec.readFile or []) ++ (pack.readFile or []);
       deny = (spec.deny or []) ++ (pack.deny or []);
       unixSocketSubtreeBind = (spec.unixSocketSubtreeBind or []) ++ (pack.unixSocketSubtreeBind or []);
-      setVars = sandboxCacheVars command // (spec.setVars or {}) // (pack.setVars or {});
-      denyVars = spec.denyVars or sandboxDisplayVars;
     };
 
   # A variant is its harness's profile plus a delta; with `allowGpu` and `x11` it is the GPU twin.
@@ -202,16 +212,14 @@
       # The X11 magic cookie. read_file, never a write grant: a writable
       # cookie would let the sandboxed agent authorise further clients.
       readFile = (base.readFile or []) ++ v.readFile ++ lib.optional v.x11 "$HOME/.Xauthority";
-      setVars = (base.setVars or {}) // v.setVars;
       deny = (base.deny or []) ++ v.deny;
       unixSocketSubtreeBind = (base.unixSocketSubtreeBind or []) ++ v.unixSocketSubtreeBind;
     }
     // lib.optionalAttrs v.x11 {
-      # Under mediation: connect to the X server's socket.
+      # Under mediation: connect to the X server's socket. (The DISPLAY rule lives
+      # in the resolver: a variant with x11 and no denyVars of its own loses
+      # DISPLAY from the inherited list.)
       unixSocketDirs = ["/tmp/.X11-unix"];
-      # A windowed app needs DISPLAY to find the X server granted above. Only
-      # DISPLAY: the Wayland socket is not part of this delta.
-      denyVars = lib.remove "DISPLAY" base.denyVars;
     };
 
   # One profile per (harness, suffix): variants sharing both share the profile (the first wins).
@@ -226,6 +234,44 @@
   nonoProfileTargets =
     map (n: "${config.xdg.configHome}/nono/profiles/${n}.json")
     (allProfileNames ++ lib.attrNames baseProfiles);
+
+  # Every harness, service and variant profile, once: its grants and its resolved
+  # env/credential state. The files and the assertions both read this list, so the
+  # validated state is the emitted one.
+  emitted =
+    map (c: {
+      args = baseProfileArgs c;
+      env = envCredOf c null false;
+    })
+    managedCommands
+    # A variant resolves the raw layers plus its own, never the harness's resolved state:
+    # a tombstone then deletes an inherited key instead of the resolved value surviving it.
+    ++ map (e: {
+      args = variantProfileArgs e;
+      env = envCredOf e.command (lib.getAttrs envCredNames e.spec) e.spec.x11;
+    })
+    variantEntries;
+
+  # One emitted profile's failing assertions: the resolver's errors (V2, prefixed here)
+  # and the validator's (V1 and V3-V16, already fully prefixed), each naming the profile
+  # and its rule. A valid configuration adds none.
+  profileAssertions = name: env:
+    (map (e: {
+        assertion = false;
+        message = "ai-sandbox (${name}): ${e}";
+      })
+      env.errors)
+    ++ map (e: {
+      assertion = false;
+      message = e;
+    }) (profileValidate.validateEnvCreds {
+      profileName = name;
+      setVars = env.setVars;
+      credentials = env.credentials;
+      customCredentials = env.customCredentials;
+      credentialProviders = env.credentialProviders;
+      credentialRoutes = env.credentialRoutes;
+    });
 in {
   options.programs.aiSandbox.internal = {
     managedCommands = lib.mkOption {
@@ -270,6 +316,9 @@ in {
     }
 
     (lib.mkIf scfg.enable {
+      # One failing assertion per rule violation of one emitted profile.
+      assertions = lib.concatMap (p: profileAssertions p.args.name p.env) emitted;
+
       # Bodies come from sandboxSpecs above; this only decides which files exist.
       xdg.configFile = let
         mkEntry = args: {
@@ -278,8 +327,8 @@ in {
         };
       in
         lib.listToAttrs
-        (map (c: mkEntry (baseProfileArgs c)) managedCommands
-          ++ map (e: mkEntry (variantProfileArgs e)) variantEntries
+        # The resolver's `errors` go to the assertions, never to the emitter.
+        (map (p: mkEntry (p.args // lib.removeAttrs p.env ["errors"])) emitted
           ++ map (b: {
             name = "nono/profiles/${b.name}.json";
             value.text = builtins.toJSON b.profile;

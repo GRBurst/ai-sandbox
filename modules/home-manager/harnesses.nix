@@ -106,8 +106,11 @@ in {
       type = lib.types.attrsOf (lib.types.submodule {options = grantFields;});
       default = {};
       description = ''
-        Grants and variables added to EVERY profile (harness, GPU twin, service) of the named
-        registry pack (its `pack`), so a pack-level need is stated once.
+        Defaults of EVERY profile (harness, GPU twin, service) of the named registry pack (its
+        `pack`), so a pack-level need is stated once. The path and socket grants are added to
+        the profile's own. The environment and credential options are a layer between
+        `profileDefaults` and the harness, service or variant: one that sets such a list
+        (`denyVars`, say) replaces the pack's, and one that sets an attrset key overrides it.
       '';
     };
 

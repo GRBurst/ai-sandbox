@@ -80,6 +80,11 @@
       # The real nono: the opencode profiles reach neither Claude Code's nor Codex's config.
       opencode-why = import ./opencode-why.nix {inherit pkgs lib render;};
 
+      # The real nono on the module's own env-filtering and phantom-token profiles:
+      # `nono run` for the filtering and the `env://` credentials, a dry run for the OAuth
+      # provider, and the `interactive` key nono 0.80.0 must refuse.
+      phantom-env = import ./phantom-env.nix {inherit pkgs lib home-manager;};
+
       # The module's table of nono's built-in credential services is what the pinned nono ships.
       nono-services = import ./nono-services.nix {inherit pkgs lib;};
 
