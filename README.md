@@ -506,7 +506,7 @@ the Home Manager module's.
 | `profileDefaults.setVars` | `{ }` | Environment variables set inside every sandbox (nono expands `$XDG_*` and `$HOME`); a higher layer can replace or delete a key. |
 | `projectsDir` | `"$HOME/projects"` | The services' static work tree, spelled `$HOME`-relative as nono expands it. |
 | `render.command` | read-only | Renders a sandboxed command line (`{command, profile, ...}`) to the string an alias holds; for helpers that run a harness in another harness's profile. |
-| `runPackage` | read-only | The `ai-sandbox-run` wrapper built from `package`, `isolation.layers` and `isolation.bwrap`; for modules that start a sandboxed command outside the aliases. |
+| `runPackage` | read-only | The `ai-sandbox-run` wrapper built from `package`, `isolation.layers`, `isolation.runPaths` and `isolation.bwrap`; for modules that start a sandboxed command outside the aliases. |
 | `serviceUnits` | read-only | Every enabled service mapped to the systemd user units it generates (with the proxy, `<name>-proxy`); for runtime verifiers. |
 | `services.<name>.backendPort` | — | Loopback port the backend binds; the profile's only `network.listen_port`. |
 | `services.<name>.backendUnit` | `"<name>"` | The unit that binds `backendPort`; the proxy is ordered against it. |
@@ -843,7 +843,7 @@ Consumer notes on `/run`, for an upgrade from 2.2.0 or older:
   before.
 - Hidden by default are therefore also: the sockets of PostgreSQL and MySQL (a
   connection to `localhost` works as before), CUPS, tailscaled, syslog and smart
-  cards; `/run/host` of a toolbox, but for the files `/etc` leads to there; and
+  cards; `/run/host` of a toolbox, but for the directories of the files `/etc` leads to there; and
   `/run/WSL`, without which an agent starts no Windows programs.
 - `isolation.runPaths = ["/run/postgresql"];` brings such an entry back for every
   agent, whatever layer hides it. An agent then reaches every socket the host makes in
@@ -852,7 +852,10 @@ Consumer notes on `/run`, for an upgrade from 2.2.0 or older:
   `packages/ai-sandbox-run/defaults.json`, read at install.
 - `/run/current-system`, `/run/opengl-driver` and `/run/secrets` stay those of the
   start. Restart agents and services after a system switch: once the old generation
-  is deleted, its programs and secrets are gone for them.
+  is deleted, its programs and secrets are gone for them. sops-nix deletes the old
+  secrets during the switch.
+- Without Nix: `sockets.system` in a defaults file of your own has no effect any more, and
+  the installer says so. A socket outside `/run` that it named is no longer hidden.
 
 Consumer note: `terminal` came later than the other layers. An
 `isolation.layers` list of your own does not have it until you add it; the module
@@ -973,7 +976,7 @@ the pack grants already.
   alias starts it, with `claude` in place of `opencode` (Claude Code must be on
   the `PATH`):
   `TMPDIR="${TMPDIR:-/run/user/$UID}/opencode/tmp" sh -c 'mkdir -p -m 700 "$TMPDIR" && exec ai-sandbox-run -- nono run --profile opencode-claude --allow-cwd -- claude auth login'`
-  (`nono run ...` alone with `ISOLATION=0`), from a scratch directory: like the
+  (`nono run ...` alone with `ISOLATION=0`), from a new empty directory: like the
   alias it grants its working directory. Open the URL it prints in your
   browser and paste the code the page shows.
 - One login for all of them: `opencode`, `opencode_gpu`, the variants and
@@ -1046,6 +1049,10 @@ the pack grants already.
   (`TMUX_TMPDIR` or `SCREENDIR` below it, or `~/.screen`) is behind no layer: an
   agent can ask that server for your other panes, read them and type there. Keep
   such sockets in `/tmp` or the runtime dir.
+- The `docker` layer hides no socket in your home directory, where Docker Desktop
+  (`~/.docker`) and Colima (`~/.colima`) have theirs: an agent can start containers
+  there, and with them reach what your account can. Stop such an engine while an agent
+  runs that you do not trust with it.
 - With the `terminal` layer the agent still has the terminal you started it in.
   nono puts one of its own in between, unless you redirect stdin, stdout or
   stderr (`claude -p ... | jq`): then the agent reads that terminal directly, so
