@@ -459,7 +459,7 @@ the Home Manager module's.
 | `harnesses.<name>.customCredentials.<name>.endpointRules.*.method`, `packDefaults.<name>.customCredentials.<name>.endpointRules.*.method`, `profileDefaults.customCredentials.<name>.endpointRules.*.method`, `services.<name>.profile.customCredentials.<name>.endpointRules.*.method`, `variants.<name>.customCredentials.<name>.endpointRules.*.method` | — | The HTTP method the rule allows (`*` is any). Rules limit the credential, **not the traffic**: over HTTPS, a request that matches none still reaches the upstream, without the credential. To refuse it, use `extraConfig.endpoint_policy` instead (V15; example below). |
 | `harnesses.<name>.customCredentials.<name>.endpointRules.*.path`, `packDefaults.<name>.customCredentials.<name>.endpointRules.*.path`, `profileDefaults.customCredentials.<name>.endpointRules.*.path`, `services.<name>.profile.customCredentials.<name>.endpointRules.*.path`, `variants.<name>.customCredentials.<name>.endpointRules.*.path` | — | The path the rule allows; `*` matches one segment, `**` any number. |
 | `harnesses.<name>.customCredentials.<name>.envVar`, `packDefaults.<name>.customCredentials.<name>.envVar`, `profileDefaults.customCredentials.<name>.envVar`, `services.<name>.profile.customCredentials.<name>.envVar`, `variants.<name>.customCredentials.<name>.envVar` | `null` | The phantom token's environment variable name; required for the `op://`, `bw://`, `apple-password://`, `keyring://`, `file://` and `cmd://` schemes (V7). With an `env://` source and no `envVar` the sandbox gets no variable at all; it may be the source's own name. |
-| `harnesses.<name>.customCredentials.<name>.extraConfig`, `packDefaults.<name>.customCredentials.<name>.extraConfig`, `profileDefaults.customCredentials.<name>.extraConfig`, `services.<name>.profile.customCredentials.<name>.extraConfig`, `variants.<name>.customCredentials.<name>.extraConfig` | `{ }` | Pass-through for the niche nono keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list or `response_body` fails V10, an `endpoint_policy` next to `endpointRules` V15. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`. Give that AWS key no right to actions whose response holds credentials (see below). nono sends the values of `auth.extra_params` as they are written, so put no secret there. |
+| `harnesses.<name>.customCredentials.<name>.extraConfig`, `packDefaults.<name>.customCredentials.<name>.extraConfig`, `profileDefaults.customCredentials.<name>.extraConfig`, `services.<name>.profile.customCredentials.<name>.extraConfig`, `variants.<name>.customCredentials.<name>.extraConfig` | `{ }` | Pass-through for the niche nono keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `phantom_format`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list or `response_body` fails V10, an `endpoint_policy` next to `endpointRules` V15. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`. Give that AWS key no right to actions whose response holds credentials (see below). nono sends the values of `auth.extra_params` as they are written, so put no secret there. |
 | `harnesses.<name>.customCredentials.<name>.injectHeader`, `packDefaults.<name>.customCredentials.<name>.injectHeader`, `profileDefaults.customCredentials.<name>.injectHeader`, `services.<name>.profile.customCredentials.<name>.injectHeader`, `variants.<name>.customCredentials.<name>.injectHeader` | `null` | The header the token is injected into; only with `injectMode = "header"` (V9). |
 | `harnesses.<name>.customCredentials.<name>.injectMode`, `packDefaults.<name>.customCredentials.<name>.injectMode`, `profileDefaults.customCredentials.<name>.injectMode`, `services.<name>.profile.customCredentials.<name>.injectMode`, `variants.<name>.customCredentials.<name>.injectMode` | `"header"` | How nono injects the token: `header`, `url_path`, `query_param` or `basic_auth`. |
 | `harnesses.<name>.customCredentials.<name>.pathPattern`, `packDefaults.<name>.customCredentials.<name>.pathPattern`, `profileDefaults.customCredentials.<name>.pathPattern`, `services.<name>.profile.customCredentials.<name>.pathPattern`, `variants.<name>.customCredentials.<name>.pathPattern` | `null` | Path pattern containing `{}`; required with `injectMode = "url_path"` (V9). |
@@ -635,6 +635,23 @@ in one pass, the highest layer winning:
     allow = [{method = "POST"; path = "/v1/messages";}];
   };
   ```
+- Some clients look at the start of a token to choose how they log in. `pi` takes one with
+  `sk-ant-oat` for a Claude subscription token, so it needs a phantom that starts like that:
+
+  ```nix
+  customCredentials.claude = {
+    upstream = "https://api.anthropic.com";
+    credentialKey = "env://CLAUDE_TOKEN";
+    envVar = "ANTHROPIC_OAUTH_TOKEN";
+    injectHeader = "Authorization";
+    credentialFormat = "Bearer {}";
+    extraConfig.phantom_format = "sk-ant-oat01-{}";
+  };
+  ```
+
+  `phantom_format` shapes the phantom token, `credentialFormat` the real one on its way out. It
+  needs nono 0.82.0 or newer; an older one refuses to start. It makes a client work and
+  protects nothing: a phantom in this form may also set off a secret scanner.
 - `endpointRules` decide which requests get the credential, not which requests pass. Over
   HTTPS a request that matches no rule goes to the upstream without the credential, body
   included; only through the `<NAME>_BASE_URL` address nono refuses it. A policy with a

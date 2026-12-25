@@ -247,6 +247,7 @@
         {spiffe = {};}
         {endpoint_policy = {};}
         {rate_limit = {};}
+        {phantom_format = "sk-{}";}
         {proxy = "p";}
         {tls_ca = "ca";}
         {

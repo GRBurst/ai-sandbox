@@ -110,6 +110,7 @@
         "spiffe"
         "endpoint_policy"
         "rate_limit"
+        "phantom_format"
         "proxy"
         "tls_ca"
         "tls_client_cert"

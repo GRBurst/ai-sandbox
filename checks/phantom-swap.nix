@@ -38,6 +38,7 @@
 
   # One custom credential per row, from REAL_KEY: its inject options, the request the client
   # makes with `$PHANTOM_KEY`, and what the server must find `at` a jq path of the log entry.
+  # `phantom` is the form of the client's token, by default 64 hex digits.
   secret = "real-api-key";
   modes = {
     swap-header = {
@@ -78,6 +79,14 @@
       request = ''-u "user:$PHANTOM_KEY" "$origin/v1/models"'';
       at = ".basic";
       want = "user:${secret}";
+    };
+    # A client such as pi looks at the start of the token to choose how it logs in.
+    swap-phantom-format = {
+      credential.extraConfig.phantom_format = "sk-ant-oat01-{}";
+      phantom = "sk-ant-oat01-[0-9a-f]{64}";
+      request = ''-H "Authorization: Bearer $PHANTOM_KEY" "$origin/v1/models"'';
+      at = ".headers.authorization";
+      want = "Bearer ${secret}";
     };
   };
 
@@ -298,16 +307,16 @@ in
         red "$1: the phantom token reached a server: $(cat requests)"
       fi
     }
-    # custom CASE ALIAS SECRET AT WANT: one session of a custom credential, every way.
+    # custom CASE ALIAS SECRET AT WANT [PATTERN]: one session of a custom credential, every way.
     custom() {
       run "$1" "$2" "$3"
       absent "$1" ${secret}
-      phantom "$1" "$(sed -n 's/^PHANTOM_KEY=//p' <<<"$session")" '[0-9a-f]{64}'
+      phantom "$1" "$(sed -n 's/^PHANTOM_KEY=//p' <<<"$session")" "''${6:-[0-9a-f]{64\}}"
       for way in ${toString (lib.attrNames ways)}; do received "$1" "$way" api "$4" "$5"; done
     }
 
     ${lib.concatStrings (lib.mapAttrsToList (n: row: ''
-        custom ${n} ${q config.home.shellAliases."${n}_nono"} ${q (row.secret or secret)} ${q row.at} ${q row.want}
+        custom ${n} ${q config.home.shellAliases."${n}_nono"} ${q (row.secret or secret)} ${q row.at} ${q row.want} ${q (row.phantom or "")}
       '')
       modes)}
 

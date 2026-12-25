@@ -190,6 +190,18 @@
           envVar = "PHANTOM_KEY";
         };
       };
+      # case 12: case 7 with a phantom that looks like a token of the real service.
+      phantom-format = {
+        profileName = "phantom-format";
+        pack = "default";
+        include = ["nix_runtime"];
+        customCredentials.active = {
+          upstream = "https://api.example.com";
+          credentialKey = "env://REAL_UPSTREAM_KEY";
+          envVar = "REAL_UPSTREAM_KEY";
+          extraConfig.phantom_format = "sk-ant-oat01-{}";
+        };
+      };
     };
   };
 
@@ -212,6 +224,7 @@
     "phantom-aws"
     "phantom-aws-dummy"
     "phantom-bw"
+    "phantom-format"
   ];
   profileText = n: fixture.config.xdg.configFile."nono/profiles/${n}.json".text;
 
@@ -326,6 +339,11 @@ in
       done
     ''}
     ${credentialCase "11" "phantom-bw" ["BW_SESSION"] ["PHANTOM_KEY"] ["BW_SESSION"]}
+    ${credentialCase "12" "phantom-format" ["REAL_UPSTREAM_KEY"] [] []}
+    grep -qxE 'REAL_UPSTREAM_KEY=sk-ant-oat01-[0-9a-f]{64}' <<<"$session" || {
+      echo "phantom-env: case 12: REAL_UPSTREAM_KEY of phantom-format has not the form asked for: $(grep '^REAL_UPSTREAM_KEY=' <<<"$session" || echo unset)" >&2
+      fail=1
+    }
     # The same custom-credential profile with a top-level `interactive` key the
     # jq plants: nono rejects the profile, so the dry run must fail and name
     # that key. The copy's file name avoids the word, so only the rejection says it.
