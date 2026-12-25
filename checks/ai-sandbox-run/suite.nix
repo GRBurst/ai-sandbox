@@ -102,6 +102,12 @@ runCommand name {
     for _ in $(seq 10); do socat -u OPEN:/dev/null "UNIX-CONNECT:$s" && ok=$((ok+1)); done
     kill $sp; echo $ok')
   [ "$n" = 10 ] || fail "tmpdir-socket: $n/10"
+  # case dir-by-link: a project or TMPDIR in the runtime dir that is reached through a
+  # link, as /var/run/user/... is, survives like one given by its own name.
+  ln -s run "$FX/varrun"; mkdir -p "$FX/run/user/$uid/proj"
+  (cd "$FX/varrun/user/$uid/proj" && AI_SANDBOX_RELAX=tmp "$W" -- sh -c '[ "$(pwd -P)" = "$1" ] && touch made' _ "$FX/run/user/$uid/proj") || fail "dir-by-link: the project is not there"
+  [ -e "$FX/run/user/$uid/proj/made" ] || fail "dir-by-link: write lost"
+  TMPDIR=$FX/varrun/user/$uid/agent/tmp AI_SANDBOX_RELAX=tmp "$W" -- sh -c 'touch "$TMPDIR/made"' || fail "dir-by-link: TMPDIR is not there"
   # case env-hidden-unset: variables naming a path the isolation hides are
   # removed (an agent gets "unset", not a dangling socket path); variables
   # naming a survivor, or the runtime dir itself, are kept.

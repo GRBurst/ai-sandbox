@@ -261,7 +261,8 @@ Inputs the scenarios do not name; each has its case in the wrapper suite.
   (e.g. `TMPDIR=/tmp/x`, project `/tmp/x/repo`): the git overlays must stay
   read-only. Case `git-ro-under-tmpdir`.
 - **RF2** The project itself is under `/tmp` or the runtime dir: it must stay
-  visible and writable. Case `pwd-under-tmp`.
+  visible and writable, also when it is reached through a link
+  (`/var/run/user/...`). Cases `pwd-under-tmp`, `dir-by-link`.
 - **RF3** A repository whose config carries `core.fsmonitor`: starting the
   wrapper in it must not execute it. Case `git-no-exec` (D10).
 - **RF4** `core.hooksPath` pointing outside the project or at the project root:

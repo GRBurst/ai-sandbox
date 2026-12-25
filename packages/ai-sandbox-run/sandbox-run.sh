@@ -82,6 +82,9 @@ fi
 
 uid=$("$coreutils/id" -u)
 rt="$runtime_root/$uid"
+# The project and TMPDIR by the name the caller uses and with its links resolved:
+# /var/run/user/... is a name of /run/user/... .
+own_dirs=("$TMPDIR" "$("$coreutils/realpath" -- "$TMPDIR")" "$PWD" "$("$coreutils/pwd" -P)")
 args=(--dev-bind / / --unshare-user --die-with-parent)
 
 # --- 1. namespaces -------------------------------------------------------------
@@ -132,8 +135,11 @@ survive() {
     args+=(--bind "$1" "$1")
   fi
 }
-survive "$TMPDIR"
-if [ "$PWD" != "$TMPDIR" ]; then survive "$PWD"; fi
+survived=()
+for d in "${own_dirs[@]}"; do
+  if ! has "$d" "${survived[@]}"; then survive "$d"; fi
+  survived+=("$d")
+done
 if on tmp && [ "$x11" = 1 ] && [ -d /tmp/.X11-unix ]; then
   args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
 fi
@@ -251,7 +257,7 @@ fi
 hidden_roots=()
 if on session && [ -d "$rt" ]; then hidden_roots+=("$rt"); fi
 if on tmp; then hidden_roots+=(/tmp); fi
-survivors=("$TMPDIR" "$PWD")
+survivors=("${own_dirs[@]}")
 if on tmp && [ "$x11" = 1 ]; then survivors+=(/tmp/.X11-unix); fi
 if [ ${#hidden_roots[@]} -gt 0 ]; then
   while IFS= read -r -d '' kv; do
