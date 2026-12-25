@@ -326,9 +326,19 @@ runCommand name {
   grep -qx https://github.com "$FX/opened" || fail "relay-allows: not opened"
   rc=0; AI_SANDBOX_RELAX=browser "$W" --open-urls-profile p -- xdg-open https://example.com 2>err || rc=$?
   [ "$rc" = 1 ] && grep -q refused err && ! grep -q example "$FX/opened" || fail "relay-refuses"
+  # case relay-neighbour: another session with the same TMPDIR (every session of one
+  # command) that did not relax `browser` finds no socket of the relay.
+  rm "$FX/opened"
+  AI_SANDBOX_RELAX=browser "$W" --open-urls-profile p -- sh -c 'touch "$TMPDIR/relay-up"
+    while [ ! -e "$TMPDIR/relay-go" ]; do sleep 0.1; done; xdg-open https://github.com' & first=$!
+  for _ in $(seq 100); do [ -e "$TMPDIR/relay-up" ] && break; sleep 0.1; done
+  [ -e "$TMPDIR/relay-up" ] || fail "relay-neighbour: the first session did not start"
+  found=$("$W" -- find "$TMPDIR" "$FX/run/user" -type s)
+  touch "$TMPDIR/relay-go"; wait "$first" || fail "relay-neighbour: the relay does not work for its own session"
+  [ -z "$found" ] || fail "relay-neighbour: $found"
   sleep 0.3
   [ "$(pgrep -c -x socat)" = "$socats_before" ] || fail "relay-cleanup: relay still running"
-  ! ls "$TMPDIR" | grep -q '^ai-sandbox-url\.' || fail "relay-cleanup: relay dir left"
+  ! ls "$TMPDIR" "$FX/run/user/$uid" | grep -q '^ai-sandbox-url\.' || fail "relay-cleanup: relay dir left"
 
   touch $out
 ''

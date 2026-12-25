@@ -236,7 +236,8 @@ but enables the URL relay (D7).
 - **R12** URL opening from inside is refused by default with the URL and the
   relax hint on stderr. With `browser` relaxed, a URL is opened in the user's
   session iff it matches the profile's resolved `open_urls`; services ignore
-  `AI_SANDBOX_RELAX`.
+  `AI_SANDBOX_RELAX`. Only that session sees the relay's socket, although every
+  session of a command has the same `TMPDIR` (without a runtime dir they all do).
 - **R13** With `terminal` on, a process inside can open no terminal but the one
   the agent was started in (its descriptors, `/dev/tty`) and those made inside,
   whatever other layers are relaxed: no other pseudo-terminal, no console, no

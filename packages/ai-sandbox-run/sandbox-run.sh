@@ -447,15 +447,21 @@ if ! has browser "${relaxed[@]}"; then
 fi
 
 # --- 6. URL relay (R12) -------------------------------------------------------
-# Outside the isolation: a socat listener in TMPDIR (which survives into it)
-# hands each URL to ai-sandbox-url-relay, which checks it against the
-# profile's own open_urls and calls the real xdg-open. Not exec'd, so the
-# relay can be cleaned up when the command exits (-d0: no "exiting on signal
-# 15" warning at cleanup).
+# Outside the isolation: a socat listener hands each URL to
+# ai-sandbox-url-relay, which checks it against the profile's own open_urls and
+# calls the real xdg-open. Not exec'd, so the relay can be cleaned up when the
+# command exits (-d0: no "exiting on signal 15" warning at cleanup).
+# The socket is seen in TMPDIR, which other sessions share. So it lies in the
+# runtime dir, which they do not see, and is bound into this session only.
 allow=$("$nono_bin" profile show "$urls_profile" --json |
   "$jq" -c '.open_urls // {allow_origins: [], allow_localhost: false}') ||
   die 1 "cannot resolve open_urls of profile '$urls_profile'"
-relay_dir=$("$coreutils/mktemp" -d "$TMPDIR/ai-sandbox-url.XXXXXX")
+relay_name=$("$coreutils/mktemp" -d "$TMPDIR/ai-sandbox-url.XXXXXX")
+relay_dir=$relay_name
+if [ -w "$rt" ]; then
+  relay_dir=$("$coreutils/mktemp" -d "$rt/ai-sandbox-url.XXXXXX")
+  args+=(--bind "$relay_dir" "$relay_name")
+fi
 sock=$relay_dir/url.sock
 AI_SANDBOX_OPEN_URLS=$allow "$socat" -d0 "UNIX-LISTEN:$sock,fork,umask=0077" "EXEC:$url_relay" &
 relay_pid=$!
@@ -463,7 +469,7 @@ relay_pid=$!
 cleanup() {
   kill "$relay_pid" 2>/dev/null || true
   wait "$relay_pid" 2>/dev/null || true
-  rm -rf -- "$relay_dir"
+  rm -rf -- "$relay_dir" "$relay_name"
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -474,5 +480,5 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 [ -S "$sock" ] || die 1 "URL relay did not start"
 rc=0
-"$bwrap" "${args[@]}" --setenv AI_SANDBOX_URL_SOCK "$sock" -- "$@" || rc=$?
+"$bwrap" "${args[@]}" --setenv AI_SANDBOX_URL_SOCK "$relay_name/url.sock" -- "$@" || rc=$?
 exit "$rc"
