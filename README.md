@@ -1042,6 +1042,10 @@ the pack grants already.
   not type a secret in any of them while such a session runs. No other token gives
   terminals back, but the sockets of tmux and Zellij are behind `tmp` and
   `session`: with these relaxed an agent can ask them for your other panes.
+- The socket of a tmux or GNU screen server in your home directory
+  (`TMUX_TMPDIR` or `SCREENDIR` below it, or `~/.screen`) is behind no layer: an
+  agent can ask that server for your other panes, read them and type there. Keep
+  such sockets in `/tmp` or the runtime dir.
 - With the `terminal` layer the agent still has the terminal you started it in.
   nono puts one of its own in between, unless you redirect stdin, stdout or
   stderr (`claude -p ... | jq`): then the agent reads that terminal directly, so
