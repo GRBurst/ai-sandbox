@@ -20,6 +20,14 @@ under() {
   case $1 in "$2" | "$2"/*) return 0 ;; esac
   return 1
 }
+under_any() { # as `under`, written out: it runs often enough to be felt
+  local x=$1 e
+  shift
+  for e in "$@"; do
+    case $x in "$e" | "$e"/*) return 0 ;; esac
+  done
+  return 1
+}
 
 x11=0
 nono_alias=
@@ -70,6 +78,14 @@ if [ ${#relaxed[@]} -gt 0 ]; then
   )" >&2
 fi
 on() { has "$1" "${default_layers[@]}" && ! has "$1" "${relaxed[@]}"; }
+# Nothing runs without the isolation (R11).
+no_isolation() {
+  printf 'ai-sandbox-run: cannot build the isolation: %s\n' "$1" >&2
+  if [ -n "$nono_alias" ]; then
+    printf "ai-sandbox-run: run '%s' for a nono-only session\n" "$nono_alias" >&2
+  fi
+  exit 126
+}
 # Makes each link of the host inside too, with the text it has. One readlink for all
 # of them: a fork each would be felt at the start.
 links() {
@@ -91,17 +107,18 @@ fi
 
 uid=$("$coreutils/id" -u)
 rt="$runtime_root/$uid"
+run=${runtime_root%/*}
 # The project and TMPDIR come back into the isolation (section 3). A shared root
 # must not: it would bring every socket below it along.
 if on session || on docker || on system; then
-  for d in "${runtime_root%/*}" /var/run "$runtime_root" "$rt"; do
+  for d in "$run" /var/run "$runtime_root" "$rt"; do
     [ ! . -ef "$d" ] || die 1 "cannot start in $PWD: the agent would see every socket there; change to your project directory first"
     [ ! "$TMPDIR" -ef "$d" ] || die 1 "TMPDIR cannot be $TMPDIR: the agent would see every socket there; use a directory below it"
   done
 fi
 # The project and TMPDIR by the name the caller uses and with its links resolved:
 # /var/run/user/... is a name of /run/user/... .
-own_dirs=("$TMPDIR" "$("$coreutils/realpath" -- "$TMPDIR")" "$PWD" "$("$coreutils/pwd" -P)")
+own_dirs=("$TMPDIR" "$(cd -- "$TMPDIR" && pwd -P)" "$PWD" "$(pwd -P)")
 args=(--dev-bind / / --unshare-user --die-with-parent)
 
 # --- 1. namespaces -------------------------------------------------------------
@@ -148,12 +165,106 @@ if on terminal; then
 fi
 
 # --- 2. tmpfs layers -----------------------------------------------------------
-if on session && [ -d "$rt" ]; then args+=(--tmpfs "$rt"); fi
 if on tmp; then args+=(--tmpfs /tmp); fi
+
+# --- 2b. /run (R20, D12) -------------------------------------------------------
+# A cover on a socket does not last: when the host removes the socket and makes it
+# again, as a restart of Docker does, the kernel drops the cover. So the agent gets
+# a /run of its own, and what is not put there cannot come back.
+# Links and plain files come back, and of the directories these. No other one does,
+# since a directory shows every socket that the host makes in it later.
+run_dirs=(
+  nscd nslcd samba/winbindd systemd/resolve systemd/userdb # name services
+  udev wrappers binfmt media shm                           # devices, programs, drives, shared memory
+  keys secrets secrets.d agenix agenix.d                   # secrets: nono decides on files
+)
+runs=()  # the directories that are the agent's own
+shown=() # what comes back in them
+show() {
+  local r
+  if [ ! -e "$1" ] || under_any "$1" "${shown[@]}"; then return 0; fi
+  # Never the whole of /run or of the runtime dirs, however odd the name.
+  for r in "${runs[@]}" "$runtime_root" "$rt"; do [ ! "$1" -ef "$r" ] || return 0; done
+  args+=(--bind-try "$1" "$1")
+  shown+=("$1")
+}
+private_run() {
+  local r=$1 e n found=()
+  runs+=("$r")
+  args+=(--tmpfs "$r")
+  for e in "$r"/* "$r"/.[!.]*; do
+    if [ -L "$e" ]; then
+      found+=("$e")
+    elif [ -f "$e" ]; then
+      show "$e"
+    elif has "${e#"$r"/}" "${engines[@]}"; then
+      if ! on docker; then show "$e"; fi
+    elif ! on system; then
+      show "$e"
+    fi
+  done
+  links "${found[@]}"
+  shown+=("${found[@]}")
+  for n in "${run_dirs[@]}"; do show "$r/$n"; done
+}
+# Where a link in /etc leads to below /run: each link on the way, and the directory
+# of the file at the end, since a resolver writes a new file.
+follow() {
+  local f=$1 to
+  for _ in 1 2 3 4 5 6 7 8 9; do
+    [ -L "$f" ] || return 0
+    to=$("$coreutils/readlink" -- "$f")
+    case $to in /*) ;; *) to=${f%/*}/$to ;; esac
+    f=$(cd -- "${to%/*}/" 2>/dev/null && pwd -P)/${to##*/} || return 0
+    if ! under_any "$f" "${runs[@]}" || under_any "$f" "${shown[@]}"; then
+      continue
+    elif [ -L "$f" ]; then
+      links "$f"
+      shown+=("$f")
+    else
+      show "${f%/*}"
+    fi
+  done
+}
+if on docker || on system; then
+  engines=() # the names in /run that belong to `docker`
+  for s in "${docker_sockets[@]}"; do
+    if under "$s" "$run"; then
+      s=${s#"$run"/}
+      engines+=("${s%%/*}")
+    fi
+  done
+  # /var/run is a link to /run almost everywhere. Where it is none, it is a second one.
+  for r in "$run" /var/run; do
+    if [ ! -d "$r" ]; then
+      continue
+    elif [ ! -L "$r" ]; then
+      private_run "$r"
+    elif [ "$r" = "$run" ] || [ ! "$r" -ef "$run" ]; then
+      no_isolation "$r is a link, and the agent needs a directory of its own there; AI_SANDBOX_RELAX=docker,system leaves it the host's"
+    fi
+  done
+  etc=(/etc/resolv.conf /etc/hosts /etc/host.conf /etc/localtime)
+  mapfile -d '' ends < <("$coreutils/realpath" -z -m -- "${etc[@]}")
+  for i in "${!ends[@]}"; do
+    if under_any "${ends[i]}" "${runs[@]}"; then follow "${etc[i]}"; fi
+  done
+fi
+
+# --- 2c. the runtime dir -------------------------------------------------------
+if [ -d "$rt" ]; then
+  if on session; then
+    args+=(--tmpfs "$rt")
+  elif under_any "$rt" "${runs[@]}"; then
+    args+=(--bind "$rt" "$rt")
+    shown+=("$rt")
+  fi
+fi
 
 # --- 3. what must survive them, BEFORE any overlay below them (RF1, RF2) -------
 survive() {
-  if { on session && [ -d "$rt" ] && under "$1" "$rt"; } || { on tmp && under "$1" /tmp; }; then
+  if { on session && [ -d "$rt" ] && under "$1" "$rt"; } || { on tmp && under "$1" /tmp; } ||
+    { under_any "$1" "${runs[@]}" && ! under_any "$1" "${shown[@]}"; }; then
     args+=(--bind "$1" "$1")
   fi
 }
@@ -165,16 +276,24 @@ done
 if on tmp && [ "$x11" = 1 ] && [ -d /tmp/.X11-unix ]; then
   args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
 fi
+for r in "${runs[@]}"; do args+=(--remount-ro "$r"); done
 
 # --- 4. read-only overlays -----------------------------------------------------
-hide() {
-  local s
-  for s in "$@"; do
-    if [ -S "$s" ]; then args+=(--ro-bind /dev/null "$s"); fi
+# What is outside /run, or a link that leads there. An empty directory over a
+# directory stays when a socket in it is made again, /dev/null over a socket does not.
+if on docker; then
+  for s in "${docker_sockets[@]}"; do
+    if [ ! -e "$s" ] || { [ ! -L "$s" ] && under_any "$s" "${runs[@]}"; }; then continue; fi
+    s=$("$coreutils/realpath" -- "$s")
+    if under_any "$s" "${runs[@]}"; then
+      continue
+    elif [ -d "$s" ]; then
+      args+=(--tmpfs "$s")
+    elif [ -S "$s" ]; then
+      args+=(--ro-bind /dev/null "$s")
+    fi
   done
-}
-if on docker; then hide "${docker_sockets[@]}"; fi
-if on system; then hide "${system_sockets[@]}"; fi
+fi
 
 # Physical project root, set by git_ro: realpath resolves symlinks, so a
 # logical $PWD through a symlink would never contain a resolved config path.
@@ -275,11 +394,12 @@ fi
 # point at sockets that do not exist inside. Unset them, so a tool reports
 # "no agent"/"no bus" instead of a dangling path. Generic, not a list: any
 # variable whose value is a path (or unix:path=) strictly below a tmpfs'd root
-# and not below a survivor. The roots themselves (XDG_RUNTIME_DIR) are kept.
-hidden_roots=()
+# and not below a survivor. The roots themselves (XDG_RUNTIME_DIR, which is
+# below /run too) are kept.
+hidden_roots=("${runs[@]}")
 if on session && [ -d "$rt" ]; then hidden_roots+=("$rt"); fi
 if on tmp; then hidden_roots+=(/tmp); fi
-survivors=("${own_dirs[@]}")
+survivors=("${own_dirs[@]}" "${shown[@]}")
 if on tmp && [ "$x11" = 1 ]; then survivors+=(/tmp/.X11-unix); fi
 if [ ${#hidden_roots[@]} -gt 0 ]; then
   while IFS= read -r -d '' kv; do
@@ -288,14 +408,9 @@ if [ ${#hidden_roots[@]} -gt 0 ]; then
     val=${val#unix:path=}
     val=${val%%[,;]*}
     case $val in /*) ;; *) continue ;; esac
-    hidden=0
-    for r in "${hidden_roots[@]}"; do
-      case $val in "$r"/*) hidden=1 ;; esac
-    done
-    for s in "${survivors[@]}"; do
-      if under "$val" "$s"; then hidden=0; fi
-    done
-    if [ "$hidden" = 1 ]; then args+=(--unsetenv "$name"); fi
+    if has "$val" "$rt" "${hidden_roots[@]}" || ! under_any "$val" "${hidden_roots[@]}" ||
+      under_any "$val" "${survivors[@]}"; then continue; fi
+    args+=(--unsetenv "$name")
   done < <("$coreutils/env" -0)
 fi
 
@@ -313,13 +428,7 @@ if on tmp; then
 fi
 
 # --- 5. fail closed (R11) ------------------------------------------------------
-if ! err=$("$bwrap" "${args[@]}" -- "$coreutils/true" 2>&1); then
-  printf 'ai-sandbox-run: cannot build the isolation: %s\n' "$err" >&2
-  if [ -n "$nono_alias" ]; then
-    printf "ai-sandbox-run: run '%s' for a nono-only session\n" "$nono_alias" >&2
-  fi
-  exit 126
-fi
+err=$("$bwrap" "${args[@]}" -- "$coreutils/true" 2>&1) || no_isolation "$err"
 
 if ! has browser "${relaxed[@]}"; then
   exec "$bwrap" "${args[@]}" -- "$@"

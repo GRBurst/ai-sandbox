@@ -7,6 +7,7 @@
   writeShellScriptBin,
 }: let
   fx = "/tmp/ai-sandbox-fixture";
+  shipped = builtins.fromJSON (builtins.readFile ../../packages/ai-sandbox-run/defaults.json);
   openText = ''
     printf '%s\n' "$1" >> ${fx}/opened
   '';
@@ -18,9 +19,7 @@ in {
   # the opener the relay runs: records the URL it was asked to open
   fakeOpen = writeShellScript "fake-xdg-open" openText;
   fakeOpenBin = writeShellScriptBin "xdg-open" openText;
-  runtimeRoot = "${fx}/run/user";
-  sockets = {
-    docker = ["${fx}/docker.sock" "${fx}/absent.sock"];
-    system = ["${fx}/system_bus_socket"];
-  };
+  runtimeRoot = "${fx}${shipped.runtimeRoot}";
+  # the shipped list below the fixture directory, and one socket and one absent path elsewhere
+  sockets.docker = map (p: fx + p) (shipped.sockets.docker ++ ["/docker.sock" "/absent.sock"]);
 }

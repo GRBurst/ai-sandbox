@@ -18,7 +18,7 @@ from them (`profiles/`, `shell/`, `sysctl/`, `services/`, `services-nono/`,
 - `homeModules.default`: Home Manager module, key `ai-sandbox#ai-sandbox`.
 - `nixosModules.default`: NixOS module, key `ai-sandbox#ai-sandbox-nixos`.
 - `packages.<system>.ai-sandbox-run`: the isolation wrapper (bubblewrap around nono).
-- `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`, `terminal-nono`, `missing-pack`,
+- `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`, `terminal-nono`, `run-nono`, `missing-pack`,
   `shellcheck`, `actionlint`, `run-portable`, `install-sh`, `readme-deps`, `doc-refs`,
   `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `phantom-env`, `phantom-swap`, `nono-services`, `existing-flake-example`;
   the module checks (`checks/module`) `fixtures`, `isolation`, `profiles`, `aliases`,
@@ -483,7 +483,7 @@ the Home Manager module's.
 | `harnesses.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `harnesses.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
 | `isolation.bwrap` | `null` | The bwrap the isolation runs: an absolute path or a package providing `bin/bwrap`; `null` is the store's bubblewrap. For a host where that bwrap fails and another works with the same arguments. |
-| `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, sockets, other processes, the host `/tmp` and every terminal but the agent's own; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
+| `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, the sockets of the system in `/run`, other processes, the host `/tmp` and every terminal but the agent's own; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
 | `isolation.layers` | all eight | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`, `terminal`); `AI_SANDBOX_RELAX` turns them off for one run. |
 | `nono.enable` | `true` | Run the generated aliases and `render.command` through nono. `false`, which needs `isolation.enable = false` too, runs every harness without any sandbox (the private `TMPDIR` and `preStart` stay); profiles, services and packages are unchanged. Nix only. |
 | `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. Prefer the `credentials` option to `--credential`; V14 and V16 check `--credential` and `--allow-domain` here. |
@@ -812,8 +812,10 @@ session bus, the GPG agent, the Docker socket and more. The isolation is split
 into layers, all on by default, and its name is also its relax token:
 
 - `session`: the user runtime dir is hidden except the agent's own `TMPDIR`;
-- `docker`: Docker and Podman sockets hidden;
-- `system`: system D-Bus and avahi sockets hidden;
+- `docker`: the sockets of container and virtual machine managers hidden: Docker,
+  Podman, containerd, k3s, CRI-O, BuildKit, libvirt, Incus and LXD;
+- `system`: every other system socket in `/run` hidden, but for the name services:
+  the system D-Bus, avahi, systemd, snapd and so on;
 - `pid`: own PID namespace, only the agent's processes are visible;
 - `tmp`: a private `/tmp`, readable and writable for the agent (the wrapper
   grants it to nono through `NONO_ALLOW`, which an explicit `--allow` in
@@ -824,6 +826,27 @@ into layers, all on by default, and its name is also its relax token:
 - `terminal`: the agent has its own terminal and those it makes, and no other of
   yours. Without this layer it can open every terminal of your account, read what
   you type there (a password for `sudo`) and write on it. A service has none.
+
+With `docker` or `system` on, the agent has a `/run` of its own, so a socket that is
+hidden stays hidden when the host makes it again, as a restart of Docker does. In it
+are the links and plain files of the host's `/run`, the directories of the name
+services and the one `/etc/resolv.conf` leads to, `udev`, `wrappers`, `binfmt`,
+`media`, and the secrets of sops-nix and agenix, which nono decides on. Relaxing
+`docker` brings back the sockets of that layer, relaxing `system` everything else,
+relaxing both the host's `/run`. The Nix daemon's socket is elsewhere and stays.
+
+Consumer notes on `/run`, for an upgrade from 2.2.0 or older:
+
+- `docker` and `system` hide more than Docker, Podman, the system D-Bus and avahi
+  now. The names of the tokens stay, and a relaxed run sees no more than it did
+  before.
+- Hidden by default are therefore also: the sockets of PostgreSQL and MySQL (a
+  connection to `localhost` works as before), CUPS, tailscaled, syslog and smart
+  cards; `/run/host` of a toolbox, but for the files `/etc` leads to there; and
+  `/run/WSL`, without which an agent starts no Windows programs.
+- `/run/current-system`, `/run/opengl-driver` and `/run/secrets` stay those of the
+  start. Restart agents and services after a system switch: once the old generation
+  is deleted, its programs and secrets are gone for them.
 
 Consumer note: `terminal` came later than the other layers. An
 `isolation.layers` list of your own does not have it until you add it.
@@ -1020,6 +1043,10 @@ the pack grants already.
 - The agent sees the devices that exist when it starts, never a serial port
   (`/dev/ttyUSB0`), even if its profile grants one: `AI_SANDBOX_RELAX=terminal`
   for that run.
+- After a restart of nscd on NixOS (which makes its directory in `/run` again) a
+  running agent still resolves names through files and DNS, but names that only nscd
+  knows (mDNS, LDAP, containers) need a new session. So does Docker with `docker`
+  relaxed after `docker.socket` was restarted.
 - What a session commits to a `gitDirs` repository lands in its work tree when
   you check it out (for a bare repository of your config files: your shell
   start-up files); review it first.
@@ -1050,8 +1077,9 @@ GHSA-f5g6-w9hv-f5qm stay open on every version:
   network through nono's proxy: `allowDomain`, `denyDomain`, an active credential, a credential
   provider or route. All of them are off by default. A hostile program can then reach what the
   option should refuse. With the mediation that is a Unix socket without a grant, as if the
-  mediation were off; what remains is that the isolation hides the sockets listed under
-  [Isolation](#isolation), and no others. Without the isolation (the `_nono` aliases,
+  mediation were off; what remains is that the isolation hides the sockets in the runtime
+  dir, in `/tmp` and, but for the name services, in `/run` (see [Isolation](#isolation)); those
+  elsewhere stay, such as the one of the Nix daemon. Without the isolation (the `_nono` aliases,
   `isolation.enable = false`, `ISOLATION=0`) nothing hides them. With the proxy it is a direct
   TCP connection past it; what remains, from Linux 6.7 on, is that Landlock allows only the
   port number of the proxy, but at any address.

@@ -31,7 +31,7 @@
 }:
 runCommand name {
   nativeBuildInputs = [socat util-linux git coreutils procps gnugrep findutils python3 bubblewrap] ++ extraInputs;
-  meta.description = "ai-sandbox-run builds real isolations; layers, relax, git, terminals, fail-closed, URL relay";
+  meta.description = "ai-sandbox-run builds real isolations; layers, relax, git, terminals, /run, fail-closed, URL relay";
 } ''
   set -euo pipefail
   ${pre}W=${W}
@@ -50,7 +50,7 @@ runCommand name {
   mkdir -p "$FX/run/user/$uid" /tmp/.X11-unix
   mksock "$FX/run/user/$uid/bus"
   mksock "$FX/docker.sock"
-  mksock "$FX/system_bus_socket"
+  mkdir -p "$FX/run/dbus"; mksock "$FX/run/dbus/system_bus_socket"
   mksock /tmp/.X11-unix/X0
   socats_before=$(pgrep -c -x socat)
   export TMPDIR=$NIX_BUILD_TOP/agent-tmp
@@ -86,11 +86,11 @@ runCommand name {
   export AI_SANDBOX_RELAX=tmp
   [ "$(vis "$FX/run/user/$uid/bus")" = no ] || fail "hide-session"
   [ "$(vis "$FX/docker.sock")" = no ] || fail "hide-docker"
-  [ "$(vis "$FX/system_bus_socket")" = no ] || fail "hide-system"
+  [ "$(vis "$FX/run/dbus/system_bus_socket")" = no ] || fail "hide-system"
   AI_SANDBOX_RELAX=tmp,session; [ "$(vis "$FX/run/user/$uid/bus")" = yes ] || fail "relax-session"
   [ "$(vis "$FX/docker.sock")" = no ] || fail "relax-session leaked docker"
   AI_SANDBOX_RELAX=tmp,docker; [ "$(vis "$FX/docker.sock")" = yes ] || fail "relax-docker"
-  AI_SANDBOX_RELAX=tmp,system; [ "$(vis "$FX/system_bus_socket")" = yes ] || fail "relax-system"
+  AI_SANDBOX_RELAX=tmp,system; [ "$(vis "$FX/run/dbus/system_bus_socket")" = yes ] || fail "relax-system"
   unset AI_SANDBOX_RELAX
   # case hide-absent: an absent socket path is skipped, not created on the host
   # (bwrap would create the mount point through the --dev-bind / /)
@@ -295,6 +295,10 @@ runCommand name {
   shm_host "$FX/shm" "$W" -- sh -c "$shm" || fail "shm-link: a link to a directory"
   grep -qx hi "$FX/shm/x" || fail "shm-link: not the host's shared memory"
   shm_host /nowhere/shm "$W" -- sh -c "$shm" || fail "shm-link: a link to nowhere"
+
+  # ---- T1.7: the agent's own /run (R20) --------------------------------------
+  mkdir "$NIX_BUILD_TOP/run-project"
+  (cd "$NIX_BUILD_TOP/run-project" && python3 ${./own_run.py} "$FX" "$W") || fail "own_run"
 
   # ---- T2.1: url-check table (R12) ------------------------------------------
   export AI_SANDBOX_OPEN_URLS='{"allow_origins":["https://github.com","https://claude.ai"],"allow_localhost":true}'

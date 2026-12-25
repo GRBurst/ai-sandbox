@@ -557,9 +557,8 @@ ensure_scratch() {
 check_defaults() {
   jq -e '(.layers | type == "array" and all(type == "string"))
     and (.runtimeRoot | type == "string")
-    and (.sockets.docker | type == "array" and all(type == "string"))
-    and (.sockets.system | type == "array" and all(type == "string"))' "$1" >/dev/null 2>&1 ||
-    die "$1: not a wrapper defaults file (want {\"layers\": [string], \"runtimeRoot\": string, \"sockets\": {\"docker\": [string], \"system\": [string]}}; lists may be empty)"
+    and (.sockets.docker | type == "array" and all(type == "string"))' "$1" >/dev/null 2>&1 ||
+    die "$1: not a wrapper defaults file (want {\"layers\": [string], \"runtimeRoot\": string, \"sockets\": {\"docker\": [string]}}; lists may be empty)"
 }
 
 # The lines of stdin as shell words, blank-separated.
@@ -608,7 +607,7 @@ preflight() {
 install_wrapper() {
   [ "$ISOLATION" = 1 ] || return 0
   local src=$root/packages/ai-sandbox-run libexec=$PREFIX/libexec/ai-sandbox d
-  local all dflt docker system rt xdg_open
+  local all dflt docker rt xdg_open
   check_defaults "$src/defaults.json"
   check_defaults "$AI_SANDBOX_DEFAULTS"
   # the wrapper calls coreutils from one directory: the one of cat must hold
@@ -625,14 +624,13 @@ install_wrapper() {
   all=$(jq -r '.layers[]' "$src/defaults.json" | quoted_lines)
   dflt=$(jq -r '.layers[]' "$AI_SANDBOX_DEFAULTS" | quoted_lines)
   docker=$(jq -r '.sockets.docker[]' "$AI_SANDBOX_DEFAULTS" | quoted_lines)
-  system=$(jq -r '.sockets.system[]' "$AI_SANDBOX_DEFAULTS" | quoted_lines)
   rt=$(jq -r '.runtimeRoot' "$AI_SANDBOX_DEFAULTS")
   rt=$(printf '%q' "$rt")
   xdg_open=${tool[xdg-open]:-xdg-open}
   {
     script_head
     fill "$src/portable-preamble.sh" "all_layers=$all" "default_layers=$dflt" \
-      "docker_sockets=$docker" "system_sockets=$system" "runtime_root=$rt" \
+      "docker_sockets=$docker" "runtime_root=$rt" \
       "libexec=$(printf '%q' "$libexec")" "bwrap=$(printf '%q' "${tool[bwrap]}")" \
       "socat=$(printf '%q' "${tool[socat]}")" "jq=$(printf '%q' "${tool[jq]}")" \
       "git=$(printf '%q' "${tool[git]}")" "nono=$(printf '%q' "${tool[nono]}")" \

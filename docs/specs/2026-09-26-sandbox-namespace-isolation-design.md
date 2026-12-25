@@ -42,7 +42,7 @@ session bus the user types the `_nono` alias or `AI_SANDBOX_RELAX=session
 | **layer** | One independently switchable part of the isolation (D3). Its name is also its relax token. |
 | **relax** | Switching a token off for one run via the environment variable `AI_SANDBOX_RELAX`. |
 | **nono alias** | `<alias>_nono`: the same command through nono only, the alias string as it is without the isolation. |
-| **hidden** | A path that does not exist inside the isolation (`test -e` false), although it exists outside. For the `docker` and `system` layers: no longer a socket (covered by `/dev/null`, `test -S` false, connect fails), because a single file cannot be removed from view without hiding its parent directory. |
+| **hidden** | A path that does not exist inside the isolation (`test -e` false), although it exists outside. |
 | **mediation** | nono's `linux.af_unix_mediation = "pathname"`. |
 | **URL relay** | The allowlist-checking forwarder that opens URLs in the user's session on behalf of a sandboxed process. |
 
@@ -54,8 +54,8 @@ but enables the URL relay (D7).
 | Layer | Effect |
 |---|---|
 | `session` | the user runtime dir is hidden except the agent's own `TMPDIR` |
-| `docker` | Docker and Podman sockets hidden |
-| `system` | system D-Bus and avahi sockets hidden |
+| `docker` | the sockets of container and virtual machine managers hidden (`sockets.docker` in `packages/ai-sandbox-run/defaults.json`) |
+| `system` | every other socket of the host in `/run` hidden, but for the name services (R20) |
 | `pid` | own PID namespace: only processes started inside are visible |
 | `tmp` | private `/tmp`; display GPU twins see the X11 socket directory and nothing else of `/tmp` |
 | `git` | repository metadata (`.git/hooks`, `config`, `config.worktree`, an in-project `core.hooksPath`) read-only |
@@ -82,6 +82,12 @@ but enables the URL relay (D7).
   `/dev/pts` read+write, and an agent needs that grant for the terminals it makes
   itself; a profile cannot name the agent's own one. Seen: a sandboxed program got
   the password typed in another terminal in every try.
+
+- **F9** A mount goes when the host unlinks what it is mounted on. A `/dev/null`
+  over `/run/docker.sock` is therefore gone after `docker.socket` is restarted, and
+  a running agent reaches the new socket. A directory that is bound shows what the
+  host makes in it later; when the host makes the directory itself again (systemd's
+  `RuntimeDirectory=` at a restart), the bound one is the old, empty one.
 
 ## 4. Decisions
 
@@ -128,6 +134,16 @@ but enables the URL relay (D7).
   namespace for it fails where AppArmor restricts them); a narrower nono profile
   (F8).
 
+- **D12 `/run`: an empty one of the agent's own, and a list of what comes back.**
+  What is not there cannot come back (F9). Of the directories only known ones
+  are bound back, since each shows every socket made in it later; links and plain
+  files hold none. The contrary rule, a list of what is hidden, was rejected: a
+  desktop has some forty system sockets in `/run`, among them several that act as
+  root or for the user (tailscaled, polkit, `io.systemd.*`), and each release adds
+  some. For `/dev` it is the other way round (D11): there the bad names are few and
+  known. The runtime dir is `session`'s, TMPDIR and the project follow it, then
+  `/run` is made read-only, then the git overlays.
+
 ## 5. Scenarios
 
 - **S1.1** Given `pi` started in a project, When the agent tests every socket
@@ -138,6 +154,9 @@ but enables the URL relay (D7).
   terminal or as a service, tries to read or write it and the user types a
   password there, Then the agent cannot open it and the password reaches the
   program that asked for it.
+- **S1.6** Given `pi` started and a hidden socket in `/run`, When the host deletes
+  the socket, or its directory, and makes it again, Then the agent still cannot
+  connect to it.
 - **S2.1 (refusal)** Given `pi` started, When the agent lists numeric entries of
   `/proc`, Then none belongs to a process outside the isolation.
 - **S2.2 (refusal)** Given a repo at the cwd, When the agent writes
@@ -189,9 +208,9 @@ but enables the URL relay (D7).
 - **R1** Every generated sandbox alias, GPU twin, login helper and sandboxed
   service runs its command inside the isolation, around nono.
 - **R2** Hidden inside the isolation: all of the user runtime dir except the
-  agent's own `TMPDIR`; the Docker and Podman sockets; the system D-Bus and
-  avahi sockets, each when its layer is on.
-- **R3** Unaffected: the Nix daemon, nscd, systemd userdb, `TMPDIR` (read,
+  agent's own `TMPDIR`; the sockets of container and virtual machine managers;
+  every other system socket in `/run` (R20), each when its layer is on.
+- **R3** Unaffected: the Nix daemon, name services, `TMPDIR` (read,
   write, create and connect sockets), the editor's runtime dir, the project,
   caches, network, OSC 52.
 - **R5** With `tmp` on, `/tmp` is private per session; display GPU twins see
@@ -230,10 +249,23 @@ but enables the URL relay (D7).
   connect to the Nix daemon and nscd sockets; connect and bind below `$TMPDIR`
   and, if the editor grants are on, below the profile's editor runtime dir;
   display twins connect in `/tmp/.X11-unix`.
-- **R19** While a layer that hides a directory is on (`session`, `tmp`), no
-  environment variable whose value names a path strictly below that directory,
-  other than below the agent's `TMPDIR`, the cwd or the X11 socket dir, reaches
-  the command; relaxing the layer restores them.
+- **R19** While a layer that hides a directory is on (`session`, `tmp`; `docker`
+  and `system` for `/run`), no environment variable whose value names a path
+  strictly below that directory reaches the command, other than below the agent's
+  `TMPDIR`, the cwd, the X11 socket dir or what comes back in `/run`; relaxing the
+  layer restores them.
+- **R20** With `docker` or `system` on, `/run` is the agent's own, read-only, and
+  holds of the host's: the links and plain files directly in it, as they are at
+  the start; the directories of the name services (`nscd`, `nslcd`,
+  `samba/winbindd`, `systemd/resolve`, `systemd/userdb`) and the one
+  `/etc/resolv.conf`, `hosts`, `host.conf` or `localtime` leads to; `udev`,
+  `wrappers`, `binfmt`, `media`, `shm`, and the secrets of sops-nix, agenix and NixOS
+  (`secrets`, `secrets.d`, `agenix`, `agenix.d`, `keys`), whose files nono decides on.
+  Relaxing `docker` brings back the names of its list, relaxing `system` all
+  others, relaxing both the host's `/run`: a relaxed run sees no more than it did
+  before R20. `/var/run` is treated the same where it is a directory of its own. If
+  one of them is a link the wrapper cannot replace, nothing runs (R11). A listed
+  directory outside `/run` is covered by an empty one.
 
 ## 7. Assumptions
 
@@ -257,6 +289,9 @@ but enables the URL relay (D7).
 - **K6** The URL relay's allowlist parsing diverges from nono's. Mitigation:
   the relay only ever narrows (exact origin match, https only, localhost only
   if allowed).
+- **K7** Something an agent legitimately used in `/run` is not on the list of R20 and
+  is missing: a local database, for example. It is missing, never exposed.
+  Mitigation: documented, the relax token `system`.
 
 ## 9. Review focus
 
@@ -295,6 +330,8 @@ The sections of `checks/ai-sandbox-run/suite.nix`; the comments there name them.
 - **T1.5** Fail closed (R11, S4.1).
 - **T1.6** Terminals (R13, S1.5); `checks/terminal-nono.nix` runs the same cases
   with the real nono inside.
+- **T1.7** The agent's own `/run` (R20, R19, S1.6); `checks/run-nono.nix` runs the same
+  cases by the real names, with the real nono inside.
 - **T2.1** The URL check's table (R12, S3.6, K6).
 - **T2.2** The shim refuses by default (S2.6).
 - **T2.3** The relay (S3.5, S3.6, S5.2).

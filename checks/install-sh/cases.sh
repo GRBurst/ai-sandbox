@@ -208,7 +208,7 @@ expect_no_calls
 
 # ---- the wrapper ---------------------------------------------------------------
 src=$REPO/packages/ai-sandbox-run
-wrapper_vars="all_layers default_layers docker_sockets system_sockets runtime_root shim_bin url_relay bwrap socat jq git nono_bin coreutils"
+wrapper_vars="all_layers default_layers docker_sockets runtime_root shim_bin url_relay bwrap socat jq git nono_bin coreutils"
 assign() { sed -n "s/^$2=//p" "$1"; } # the value of a variable assignment line
 
 new_case wrapper-installed
@@ -330,8 +330,7 @@ expect_err "blanks"
 cat >"$work/defaults-nopid.json" <<'JSON'
 {"layers": ["session", "docker", "system", "tmp", "git", "userns"],
  "runtimeRoot": "/tmp/fx/run/user",
- "sockets": {"docker": ["/tmp/fx/docker.sock", "/tmp/fx/absent.sock"],
-             "system": ["/tmp/fx/system_bus_socket"]}}
+ "sockets": {"docker": ["/tmp/fx/docker.sock", "/tmp/fx/absent.sock"]}}
 JSON
 new_case wrapper-defaults
 ENVV=(AI_SANDBOX_DEFAULTS="$work/defaults-nopid.json")
@@ -342,11 +341,10 @@ bin=$H/.local/bin/ai-sandbox-run
 [ "$(assign "$bin" default_layers)" = "(session docker system tmp git userns)" ] || fail "$c: default_layers from the defaults file"
 [ "$(assign "$bin" runtime_root)" = /tmp/fx/run/user ] || fail "$c: runtime_root from the defaults file"
 [ "$(assign "$bin" docker_sockets)" = "(/tmp/fx/docker.sock /tmp/fx/absent.sock)" ] || fail "$c: docker_sockets from the defaults file"
-[ "$(assign "$bin" system_sockets)" = "(/tmp/fx/system_bus_socket)" ] || fail "$c: system_sockets from the defaults file"
 
-# empty socket lists are valid (the Nix build renders them as `()`)
+# an empty socket list is valid (the Nix build renders it as `()`)
 cat >"$work/defaults-nosockets.json" <<'JSON'
-{"layers": ["session"], "runtimeRoot": "/run/user", "sockets": {"docker": [], "system": []}}
+{"layers": ["session"], "runtimeRoot": "/run/user", "sockets": {"docker": []}}
 JSON
 new_case wrapper-defaults-empty-lists
 ENVV=(AI_SANDBOX_DEFAULTS="$work/defaults-nosockets.json")
@@ -354,13 +352,12 @@ run_installer install
 expect_rc 0
 bin=$H/.local/bin/ai-sandbox-run
 [ "$(assign "$bin" docker_sockets)" = "()" ] || fail "$c: docker_sockets"
-[ "$(assign "$bin" system_sockets)" = "()" ] || fail "$c: system_sockets"
 
 # a defaults file of the wrong shape is refused by name, before anything is written
 i=0
-for bad in '{"layers": ["session"], "sockets": {"docker": [], "system": []}}' \
-  '{"layers": ["session"], "runtimeRoot": null, "sockets": {"docker": [], "system": []}}' \
-  '{"layers": "session", "runtimeRoot": "/run/user", "sockets": {"docker": [], "system": []}}' \
+for bad in '{"layers": ["session"], "sockets": {"docker": []}}' \
+  '{"layers": ["session"], "runtimeRoot": null, "sockets": {"docker": []}}' \
+  '{"layers": "session", "runtimeRoot": "/run/user", "sockets": {"docker": []}}' \
   '{"layers": ["session"], "runtimeRoot": "/run/user", "sockets": {"docker": [1]}}' \
   'not json' ''; do
   i=$((i + 1))

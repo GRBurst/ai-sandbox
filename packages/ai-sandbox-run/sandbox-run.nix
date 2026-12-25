@@ -56,7 +56,6 @@ in
         all_layers=${arr allLayers}
         default_layers=${arr layers}
         docker_sockets=${arr sockets.docker}
-        system_sockets=${arr sockets.system}
         runtime_root=${lib.escapeShellArg runtimeRoot}
         shim_bin=${shim}/bin
         url_relay=${urlRelay}/bin/ai-sandbox-url-relay

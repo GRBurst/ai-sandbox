@@ -103,8 +103,9 @@ for s in /run/user/$u/bus /run/user/$u/wayland-0 /run/user/$u/wayland-1 \
   /run/user/$u/pulse/native /run/user/$u/pipewire-0 \
   /run/user/$u/systemd/private /run/user/$u/gnupg/S.gpg-agent \
   /run/user/$u/gnupg/S.gpg-agent.ssh /run/user/$u/keyring/control \
-  /run/docker.sock /run/podman/podman.sock \
-  /run/dbus/system_bus_socket /run/avahi-daemon/socket; do
+  /run/docker.sock /run/podman/podman.sock /run/containerd/containerd.sock \
+  /run/libvirt/libvirt-sock /run/dbus/system_bus_socket /run/avahi-daemon/socket \
+  /run/systemd/private /run/systemd/notify /run/systemd/journal/dev-log; do
   if [ -S "$s" ]; then r "hidden:$s" VISIBLE; else r "hidden:$s" hidden; fi
 done
 if [ -e "$marker" ]; then r hosttmp VISIBLE; else r hosttmp hidden; fi

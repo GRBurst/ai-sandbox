@@ -5,7 +5,6 @@
 all_layers=(@all_layers@)
 default_layers=(@default_layers@)
 docker_sockets=(@docker_sockets@)
-system_sockets=(@system_sockets@)
 runtime_root=@runtime_root@
 shim_bin=@libexec@/shim
 url_relay=@libexec@/ai-sandbox-url-relay
