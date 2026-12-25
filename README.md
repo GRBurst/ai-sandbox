@@ -485,6 +485,7 @@ the Home Manager module's.
 | `isolation.bwrap` | `null` | The bwrap the isolation runs: an absolute path or a package providing `bin/bwrap`; `null` is the store's bubblewrap. For a host where that bwrap fails and another works with the same arguments. |
 | `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, the sockets of the system in `/run`, other processes, the host `/tmp` and every terminal but the agent's own; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
 | `isolation.layers` | all eight | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`, `terminal`); `AI_SANDBOX_RELAX` turns them off for one run. |
+| `isolation.runPaths` | `[ ]` | Further entries of `/run` an agent sees while `docker` or `system` hides the rest, for example `/run/postgresql`: every socket the host has or later makes there. Absolute paths below `/run`, not below `/run/user`; one that does not exist is skipped. |
 | `nono.enable` | `true` | Run the generated aliases and `render.command` through nono. `false`, which needs `isolation.enable = false` too, runs every harness without any sandbox (the private `TMPDIR` and `preStart` stay); profiles, services and packages are unchanged. Nix only. |
 | `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. Prefer the `credentials` option to `--credential`; V14 and V16 check `--credential` and `--allow-domain` here. |
 | `packDefaults.<name>.allow` | `[ ]` | Read+write paths of every profile of the pack `<name>`. |
@@ -844,6 +845,11 @@ Consumer notes on `/run`, for an upgrade from 2.2.0 or older:
   connection to `localhost` works as before), CUPS, tailscaled, syslog and smart
   cards; `/run/host` of a toolbox, but for the files `/etc` leads to there; and
   `/run/WSL`, without which an agent starts no Windows programs.
+- `isolation.runPaths = ["/run/postgresql"];` brings such an entry back for every
+  agent, whatever layer hides it. An agent then reaches every socket the host makes in
+  that directory, and needs a new session once the host makes the directory itself
+  again (on NixOS a restart of PostgreSQL does). Without Nix it is the key `runPaths` in
+  `packages/ai-sandbox-run/defaults.json`, read at install.
 - `/run/current-system`, `/run/opengl-driver` and `/run/secrets` stay those of the
   start. Restart agents and services after a system switch: once the old generation
   is deleted, its programs and secrets are gone for them.

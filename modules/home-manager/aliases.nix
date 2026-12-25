@@ -210,6 +210,15 @@
   # a `..` segment cannot be resolved without the filesystem, so it is refused outright.
   fallbackSegments = lib.filter (s: s != "" && s != ".") (lib.splitString "/" scfg.tmpdirFallback);
   fallbackPath = "/" + lib.concatStringsSep "/" fallbackSegments;
+
+  badRunPaths =
+    lib.filter (
+      p:
+        !(lib.hasPrefix "/run/" p)
+        || lib.hasPrefix "/run/user/" "${p}/"
+        || lib.any (s: lib.elem s ["" "." ".."]) (lib.tail (lib.splitString "/" p))
+    )
+    scfg.isolation.runPaths;
 in {
   options.programs.aiSandbox.internal.preStartFiles = lib.mkOption {
     type = with lib.types; attrsOf package;
@@ -250,6 +259,16 @@ in {
           the namespace isolation (ai-sandbox-run) runs nono inside it. For aliases without any
           sandbox set isolation.enable = false as well; for nono without the isolation set
           isolation.enable = false alone.
+        '';
+      }
+      {
+        # The wrapper checks the same for a defaults file (packages/ai-sandbox-run/sandbox-run.sh).
+        assertion = badRunPaths == [];
+        message = ''
+          ai-sandbox: programs.aiSandbox.isolation.runPaths takes absolute paths below /run,
+          without `.`, `..` or empty segments and without a trailing slash, and not /run/user
+          or a path below it: the `session` layer decides on the runtime dirs
+          (got: ${lib.concatStringsSep ", " (map builtins.toJSON badRunPaths)}).
         '';
       }
       {

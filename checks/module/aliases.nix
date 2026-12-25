@@ -171,6 +171,35 @@ in
         condition = aiFailedWith {programs.aiSandbox.tmpdirFallback = "/var/lib/ai-tmp/";} == [];
         message = "a private tmpdirFallback with a trailing slash must satisfy every module assertion";
       }
+      {
+        # Negative: isolation.runPaths. /run itself and the runtime dirs would bring every
+        # socket back; the rest cannot be compared with what they name.
+        condition = lib.all (p: aiFailsWith "ai-sandbox: programs.aiSandbox.isolation.runPaths takes absolute paths below /run" {programs.aiSandbox.isolation.runPaths = ["/run/postgresql" p];}) [
+          ""
+          "/"
+          "/run"
+          "/run/"
+          "/run/."
+          "/run/.."
+          "/run/../etc"
+          "/run/x/../dbus"
+          "/run//dbus"
+          "/run/./dbus"
+          "/run/dbus/"
+          "/run/user"
+          "/run/user/1000"
+          "/run/user/1000/bus"
+          "/runner/x"
+          "/var/run/dbus"
+          "run/dbus"
+          "dbus"
+        ];
+        message = "isolation.runPaths outside /run, /run itself, a runtime dir or a path that is not normalised must fail the module assertion";
+      }
+      {
+        condition = aiFailedWith {programs.aiSandbox.isolation.runPaths = ["/run/postgresql" "/run/users/x" "/run/a..b/.c" "/run/docker.sock"];} == [];
+        message = "isolation.runPaths below /run must satisfy every module assertion";
+      }
     ]
     ++ import ./profile-rows.nix {inherit lib helpers;} {
       home = h;

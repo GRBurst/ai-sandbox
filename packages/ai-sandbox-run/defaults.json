@@ -1,4 +1,5 @@
 {"layers": ["session", "docker", "system", "pid", "tmp", "git", "userns", "terminal"],
  "runtimeRoot": "/run/user",
  "sockets": {"docker": ["/run/docker.sock", "/run/docker", "/run/podman", "/run/containerd", "/run/k3s", "/run/crio",
-                        "/run/buildkit", "/run/libvirt", "/var/lib/incus", "/var/lib/lxd", "/var/snap/lxd/common/lxd"]}}
+                        "/run/buildkit", "/run/libvirt", "/var/lib/incus", "/var/lib/lxd", "/var/snap/lxd/common/lxd"]},
+ "runPaths": []}

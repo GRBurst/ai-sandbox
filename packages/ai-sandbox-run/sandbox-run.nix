@@ -9,6 +9,8 @@
   layers ? defaults.layers,
   runtimeRoot ? defaults.runtimeRoot,
   sockets ? defaults.sockets,
+  # further entries of /run that come back (module: isolation.runPaths)
+  runPaths ? defaults.runPaths,
   xdgOpen ? "${pkgs.xdg-utils}/bin/xdg-open",
   # null for the store's bubblewrap, a package providing bin/bwrap or an executable's path:
   # for a host whose own bwrap works where the store's does not (module: isolation.bwrap).
@@ -56,6 +58,7 @@ in
         all_layers=${arr allLayers}
         default_layers=${arr layers}
         docker_sockets=${arr sockets.docker}
+        run_paths=${arr runPaths}
         runtime_root=${lib.escapeShellArg runtimeRoot}
         shim_bin=${shim}/bin
         url_relay=${urlRelay}/bin/ai-sandbox-url-relay

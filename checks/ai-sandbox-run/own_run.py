@@ -9,6 +9,7 @@ ROOT is what stands before /run: the suite's fixture directory, or "" for the re
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from pathlib import Path
 from socket import AF_UNIX, SHUT_RDWR, socket
 
 ROOT, WRAPPER, *INNER = sys.argv[1:]
+WRAPPER = shutil.which(WRAPPER)
 UID = os.getuid()
 RUN = Path(f"{ROOT}/run")
 VAR_RUN = Path(f"{ROOT}/var/run")
@@ -112,13 +114,13 @@ def environment(relax="", **more):
     return {**os.environ, "AI_SANDBOX_RELAX": tokens, **more}
 
 
-def session(relax, change):
+def session(relax, change, wrapper=WRAPPER):
     """What a sandboxed program finds before and after `change`: {path: the socket's answer}."""
     for name in ("before", "after", "go"):
         Path(name).unlink(missing_ok=True)
     known = sorted(set().union(*KNOWN.values()))
     probe = [sys.executable, "-c", PROBE, json.dumps([str(r) for r in RUNS]), json.dumps(known)]
-    run = subprocess.Popen([WRAPPER, "--", *INNER, *probe], env=environment(relax))
+    run = subprocess.Popen([wrapper, "--", *INNER, *probe], env=environment(relax))
     while not Path("before").exists():
         if run.poll() is not None:
             sys.exit(f"own_run: the program inside did not start (relaxed: {relax or 'nothing'})")
@@ -174,6 +176,27 @@ _, after = session("", directories_again)
 nscd = {f"{r}/nscd/socket" for r in RUNS}  # lost with its directory; files and DNS go on
 check("directories made again: nothing hidden comes back", KNOWN[""] - nscd <= after.keys() <= KNOWN[""], sorted(after))
 
+# --- isolation.runPaths: a copy of the wrapper with these
+def wrapper_with(*paths):
+    lines = Path(WRAPPER).read_text().splitlines()
+    [at] = [n for n, line in enumerate(lines) if line.startswith("run_paths=")]
+    lines[at] = f"run_paths=({shlex.join(paths)})"
+    copy = Path(os.environ["TMPDIR"], "wrapper-with-paths")
+    copy.write_text("\n".join(lines) + "\n")
+    copy.chmod(0o755)
+    return str(copy)
+
+
+paths = f"{RUN}/postgresql", f"{RUN}/docker.sock", f"{RUN}/systemd", f"{RUN}/not-there"
+before, after = session("", sockets_again, wrapper_with(*paths))
+want = KNOWN[""] | {p for p in everything for r in RUNS if p.startswith((f"{r}/postgresql/", f"{r}/docker.sock", f"{r}/systemd/"))}
+check("runPaths: these come back, whatever hides them", before.keys() == want, sorted(before.keys() ^ want))
+answers = {after.get(f"{r}/postgresql/.s.PGSQL.5432") for r in RUNS}
+check("runPaths: made again, a socket in such a directory answers", answers == {host.made[f"{RUN}/postgresql/.s.PGSQL.5432"]}, answers)
+for path in "", "/", str(RUN), f"{RUN}/", f"{RUN}/dbus/", f"{RUN}/x/../dbus", f"{RUN}/./dbus", f"{RUN}/user", f"{RUN}/user/{UID}/bus", "/etc", "dbus":
+    rc, _, err = shell("true", wrapper=(wrapper_with(path), "--"))
+    check(f"runPaths: {path!r} is refused", rc == 1 and f"runPaths: '{path}'" in err, f"{rc} {err}")
+
 # --- the rest of /run
 store = Path(sys.executable).resolve().parent.parent
 links = {"current-system": store, "opengl-driver": "nowhere", "secrets": f"{RUN}/secrets.d/1", "-odd\nlink": "to\nsomewhere"}
@@ -205,9 +228,13 @@ elsewhere = Path(f"{ROOT}/var/desktop/docker.sock")
 host.serve(str(elsewhere))
 (RUN / "docker.sock").unlink()
 (RUN / "docker.sock").symlink_to(elsewhere)
-for relax, want in ("", 1), ("docker", 0):
-    rc, _, err = shell('test -S "$1"', RUN / "docker.sock", relax=relax)
-    check(f"a link to a socket elsewhere, relaxed: {relax or 'nothing'}", rc == want, f"{rc} {err}")
+for name, want, relax, wrapper in (
+    ("hidden there", 1, "", WRAPPER),
+    ("relaxed: docker: visible", 0, "docker", WRAPPER),
+    ("runPaths: visible", 0, "", wrapper_with(f"{RUN}/docker.sock")),
+):
+    rc, _, err = shell('test -S "$1"', RUN / "docker.sock", relax=relax, wrapper=(wrapper, "--"))
+    check(f"a link to a socket elsewhere, {name}", rc == want, f"{rc} {err}")
 
 # --- a project and TMPDIR in a directory that does not come back
 project, tmpdir = RUN / "work/project", RUN / "agents/tmp"

@@ -108,6 +108,20 @@ in {
         '';
       };
 
+      runPaths = lib.mkOption {
+        type = with lib.types; listOf str;
+        default = [];
+        example = ["/run/postgresql"];
+        description = ''
+          Further entries of `/run` that an agent sees while the `docker` or `system`
+          layer hides the rest. It reaches every socket in such a directory, also those
+          the host makes there later. When the host makes the directory itself again (a
+          restart of a service with `RuntimeDirectory=`), a running agent needs a new
+          session. An entry comes back whatever layer hides it; one that does not exist is
+          skipped. Absolute paths, without `..` and a trailing `/`, not below `/run/user`.
+        '';
+      };
+
       bwrap = lib.mkOption {
         type = with lib.types; nullOr (either package path);
         default = null;
@@ -128,12 +142,12 @@ in {
         inherit pkgs lib;
         nono = cfg.package;
         layers = cfg.isolation.layers;
-        inherit (cfg.isolation) bwrap;
+        inherit (cfg.isolation) bwrap runPaths;
       };
       defaultText = lib.literalExpression "import ../../packages/ai-sandbox-run/sandbox-run.nix { ... }";
       description = ''
-        The `ai-sandbox-run` wrapper built from `package`, `isolation.layers` and `isolation.bwrap`: the
-        namespace isolation around nono. Read-only: for modules that start a sandboxed
+        The `ai-sandbox-run` wrapper built from `package`, `isolation.layers`, `isolation.runPaths` and
+        `isolation.bwrap`: the namespace isolation around nono. Read-only: for modules that start a sandboxed
         command outside the generated aliases (services, login helpers).
       '';
     };

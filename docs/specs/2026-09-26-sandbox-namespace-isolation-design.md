@@ -263,7 +263,9 @@ but enables the URL relay (D7).
   (`secrets`, `secrets.d`, `agenix`, `agenix.d`, `keys`), whose files nono decides on.
   Relaxing `docker` brings back the names of its list, relaxing `system` all
   others, relaxing both the host's `/run`: a relaxed run sees no more than it did
-  before R20. `/var/run` is treated the same where it is a directory of its own. If
+  before R20. The paths of `isolation.runPaths` come back too, whatever layer hides
+  them; the wrapper refuses one that is `/run` itself, below `/run/user` or not
+  normalised (exit code 1). `/var/run` is treated the same where it is a directory of its own. If
   one of them is a link the wrapper cannot replace, nothing runs (R11). A listed
   directory outside `/run` is covered by an empty one.
 
@@ -291,7 +293,7 @@ but enables the URL relay (D7).
   if allowed).
 - **K7** Something an agent legitimately used in `/run` is not on the list of R20 and
   is missing: a local database, for example. It is missing, never exposed.
-  Mitigation: documented, the relax token `system`.
+  Mitigation: documented, `isolation.runPaths`, the relax token `system`.
 
 ## 9. Review focus
 

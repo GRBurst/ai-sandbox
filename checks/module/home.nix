@@ -21,7 +21,9 @@
       };
     }).config;
   # The bwrap the wrapper execs: `isolation.bwrap` as a path or a package providing bin/bwrap.
-  bwrapLine = hm: lib.filter (lib.hasPrefix "bwrap=") (lib.splitString "\n" hm.programs.aiSandbox.runPackage.text);
+  wrapperLine = name: hm: lib.filter (lib.hasPrefix "${name}=") (lib.splitString "\n" hm.programs.aiSandbox.runPackage.text);
+  bwrapLine = wrapperLine "bwrap";
+  runPaths = (aiFixtureWith {programs.aiSandbox.isolation.runPaths = ["/run/postgresql" "/run/a b"];}).config;
   stubBwrap = pkgs.writeShellScriptBin "bwrap" "exit 0";
   bwrapPath = (aiFixtureWith {programs.aiSandbox.isolation.bwrap = "/usr/bin/bwrap";}).config;
   bwrapPkg = (aiFixtureWith {programs.aiSandbox.isolation.bwrap = stubBwrap;}).config;
@@ -54,6 +56,10 @@ in
         && bwrapLine bwrapPath == ["bwrap=/usr/bin/bwrap"]
         && bwrapLine bwrapPkg == ["bwrap=${stubBwrap}/bin/bwrap"];
       message = "ai-sandbox home: isolation.bwrap must replace the wrapper's bwrap, the store's bubblewrap while null";
+    }
+    {
+      condition = wrapperLine "run_paths" on == ["run_paths=()"] && wrapperLine "run_paths" runPaths == ["run_paths=(/run/postgresql '/run/a b')"];
+      message = "ai-sandbox home: isolation.runPaths must reach the wrapper, none by default";
     }
     {
       condition =

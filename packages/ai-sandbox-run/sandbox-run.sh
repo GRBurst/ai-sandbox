@@ -205,7 +205,7 @@ private_run() {
   done
   links "${found[@]}"
   shown+=("${found[@]}")
-  for n in "${run_dirs[@]}"; do show "$r/$n"; done
+  for n in "${run_dirs[@]}" "${more[@]}"; do show "$r/$n"; done
 }
 # Where a link in /etc leads to below /run: each link on the way, and the directory
 # of the file at the end, since a resolver writes a new file.
@@ -233,6 +233,17 @@ if on docker || on system; then
       s=${s#"$run"/}
       engines+=("${s%%/*}")
     fi
+  done
+  more=() # the names in /run that the configuration adds (isolation.runPaths)
+  for p in "${run_paths[@]}"; do
+    case $p/ in
+      *//* | */./* | */../* | "$runtime_root"/*) ;;
+      "$run"/?*)
+        more+=("${p#"$run"/}")
+        continue
+        ;;
+    esac
+    die 1 "runPaths: '$p' is not a path below $run (absolute, without '..' and a trailing '/', and not below $runtime_root)"
   done
   # /var/run is a link to /run almost everywhere. Where it is none, it is a second one.
   for r in "$run" /var/run; do
@@ -283,7 +294,8 @@ for r in "${runs[@]}"; do args+=(--remount-ro "$r"); done
 # directory stays when a socket in it is made again, /dev/null over a socket does not.
 if on docker; then
   for s in "${docker_sockets[@]}"; do
-    if [ ! -e "$s" ] || { [ ! -L "$s" ] && under_any "$s" "${runs[@]}"; }; then continue; fi
+    if [ ! -e "$s" ] || has "$s" "${run_paths[@]}" ||
+      { [ ! -L "$s" ] && under_any "$s" "${runs[@]}"; }; then continue; fi
     s=$("$coreutils/realpath" -- "$s")
     if under_any "$s" "${runs[@]}"; then
       continue
