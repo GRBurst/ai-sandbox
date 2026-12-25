@@ -20,7 +20,7 @@ from them (`profiles/`, `shell/`, `sysctl/`, `services/`, `services-nono/`,
 - `packages.<system>.ai-sandbox-run`: the isolation wrapper (bubblewrap around nono).
 - `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`,
   `shellcheck`, `actionlint`, `run-portable`, `install-sh`, `readme-deps`, `doc-refs`,
-  `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `phantom-env`, `nono-services`, `existing-flake-example`;
+  `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `phantom-env`, `phantom-swap`, `nono-services`, `existing-flake-example`;
   the module checks (`checks/module`) `fixtures`, `isolation`, `profiles`, `aliases`,
   `home`, `services`, `variants`, `harnesses`, `profile-unit`, `profile-laws`, `env-creds`, `bases`, `prestart`, `prestart-run`, `nixos`.
 - `apps.<system>.render`: `nix run .#render` from the checkout writes the generated files for use

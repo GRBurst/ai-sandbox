@@ -85,6 +85,10 @@
       # provider, and the `interactive` key nono 0.80.0 must refuse.
       phantom-env = import ./phantom-env.nix {inherit pkgs lib home-manager;};
 
+      # The real nono against two local HTTPS servers: they receive the real secrets of the
+      # module's custom credentials and OAuth providers, the session only phantom tokens.
+      phantom-swap = import ./phantom-swap.nix {inherit pkgs lib home-manager;};
+
       # The module's table of nono's built-in credential services is what the pinned nono ships.
       nono-services = import ./nono-services.nix {inherit pkgs lib;};
 
