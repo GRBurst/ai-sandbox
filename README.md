@@ -418,7 +418,7 @@ the Home Manager module's.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `autoInstallPacks` | `false` | Set `NONO_AUTO_MIGRATE=1`, so nono installs a missing pack that a profile extends without asking: the newest version, not the pinned one. Off, nothing starts until you pull the pack (see "Install with Nix") |
+| `autoInstallPacks` | `false` | Set `NONO_AUTO_MIGRATE=1`, so nono installs a missing pack that a profile extends without asking: the newest version, not the pinned one. Off, nothing starts until the pack is there: pull it (see "Install with Nix"); in a terminal nono offers the newest version |
 | `editor.appName` | `"nvf"` | The editor's `NVIM_APPNAME`; its XDG dirs are named after it. |
 | `editor.enable` | `false` | Grant the editor to every profile: its state and cache dirs and a per-profile runtime dir. |
 | `editor.readFile` | `[ ]` | Single files every profile may read while the editor grants are on (e.g. a theme mode file). |
@@ -616,7 +616,8 @@ in one pass, the highest layer winning:
 - Egress: with no `allowDomain` entry anywhere (`null` or `[ ]`) every host is
   reachable, so `[ ]` on a higher layer drops the inherited list and opens egress.
   `denyDomain = [ "*" ]` blocks all of it, credential routes included (name lookups
-  through the host's resolver still work).
+  through the host's resolver still work). Neither option holds back a hostile program that
+  can ask the Nix daemon to fetch a URL: the daemon runs outside the sandbox.
 - A `credentialRoutes` entry turns the allowlist on: without `allowDomain`, only the
   provider's hosts and the upstreams of active credentials stay reachable. Add
   `allowDomain = [ "*" ]` to keep egress open.
@@ -1027,17 +1028,38 @@ The profiles, the wrapper and the rules V1 to V16 are tested with the nono of th
 repository's `flake.lock`, 0.84.0 (`profiles/NONO_VERSION`). `package` takes any version and
 is by default the nono of your own nixpkgs; the module does not check it, and
 `scripts/install.sh` only warns about one that is older than the tested one. Use 0.81.0 or
-newer: nono has published these security advisories.
+newer: of nono's published security advisories (December 2026) these concern 0.80.0 or later.
 
 | advisory | severity | what it is | closed |
 | --- | --- | --- | --- |
 | GHSA-p39g-3xw6-83jx | high | `io_uring` gets around the Unix socket mediation (`unixMediation.enable`) | 0.81.0 |
 | GHSA-p398-cgqf-c48x | low | the sandbox can crash nono's proxy, and the audit record is lost | 0.81.0 |
-| GHSA-vwvh-p2j9-535r | high | a race gets around the Unix socket mediation and the proxy-only network | 0.83.0, only with `linux.isolate` in the profile |
+| GHSA-vwvh-p2j9-535r | high | a race gets around the Unix socket mediation and the proxy-only network | 0.83.0, in part and only with `linux.isolate` in the profile: `network` closes the network half, `mounts` only hides some of the sockets |
 | GHSA-f5g6-w9hv-f5qm | low | one sandbox can use the named sockets of another one's nono | 0.83.0, only with `security.session_socket_auth` in the profile |
 
-The module has no option for the last two settings, so with the generated profiles these two
-stay open on every version.
+The page of GHSA-8r33-hr9m-69wh (high, endpoint policies) names no fixed version; nono's changelog
+lists the fix under 0.78.0.
+
+The module has no option for `linux.isolate` and `session_socket_auth`, and `linux.isolate` does
+not start inside the default isolation. So with the generated profiles GHSA-vwvh-p2j9-535r and
+GHSA-f5g6-w9hv-f5qm stay open on every version:
+
+- GHSA-vwvh-p2j9-535r matters with `unixMediation.enable`, and with every option that sends the
+  network through nono's proxy: `allowDomain`, `denyDomain`, an active credential, a credential
+  provider or route. All of them are off by default. A hostile program can then reach what the
+  option should refuse. With the mediation that is a Unix socket without a grant, as if the
+  mediation were off; what remains is that the isolation hides the sockets listed under
+  [Isolation](#isolation), and no others. Without the isolation (the `_nono` aliases,
+  `isolation.enable = false`, `ISOLATION=0`) nothing hides them. With the proxy it is a direct
+  TCP connection past it; what remains, from Linux 6.7 on, is that Landlock allows only the
+  port number of the proxy, but at any address.
+- GHSA-f5g6-w9hv-f5qm is about the socket through which a session asks nono to open a page in
+  your browser. nono opens only pages that the profile allows (`open_urls`, which every pack
+  sets), but it also takes the request from another sandbox, and such a page can carry data
+  out. This matters for everything that runs without the isolation, and for a session started
+  with `AI_SANDBOX_RELAX=browser`; otherwise the isolation opens no page. If an extended profile
+  declares `command_policies` or `credential_capture`, nono has more such sockets, and another
+  sandbox may use the tools behind them.
 
 With nono 0.80.0 as `package` the first two are open as well, and:
 
@@ -1050,7 +1072,10 @@ With nono 0.80.0 as `package` the first two are open as well, and:
 - a login whose token endpoint answers form-urlencoded fails with a 502;
 - a missing registry pack stops the start without a hint (see "Install with Nix").
 
-Versions before 0.80.0 are not tested.
+The checks run with 0.84.0 only; 0.80.0 was compared with it once, no other version was tested.
+
+From 0.84.0 on, nono lets every sandbox read `~/.local/share/nix`: nix's trusted settings and the
+history of `nix repl`. Keep no secret there.
 
 ## Checks
 
