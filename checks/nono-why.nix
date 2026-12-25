@@ -39,19 +39,19 @@ in
     cp ${render.tree}/profiles/*.json "$XDG_CONFIG_HOME/nono/profiles/"
     fail=0
     ${lib.concatMapStrings (p:
-      lib.concatMapStrings (c: let
-        path = lib.elemAt c 0;
-        op = lib.elemAt c 1;
-        want = lib.elemAt c 2;
-      in ''
-        got=$(nono why --json --profile ${p} --path "$HOME"/${q path} --op ${op} 2>why.err | jq -r .status) || got="error: $(cat why.err)"
-        if [ "$got" != ${want} ]; then
-          echo ${q "${name}: nono why --profile ${p} --path ~/${path} --op ${op}: "}"$got, want ${want}" >&2
-          fail=1
-        fi
-      '')
-      cases)
-    profiles}
+        lib.concatMapStrings (c: let
+          path = lib.elemAt c 0;
+          op = lib.elemAt c 1;
+          want = lib.elemAt c 2;
+        in ''
+          got=$(nono why --json --profile ${p} --path "$HOME"/${q path} --op ${op} 2>why.err | jq -r .status) || got="error: $(cat why.err)"
+          if [ "$got" != ${want} ]; then
+            echo ${q "${name}: nono why --profile ${p} --path ~/${path} --op ${op}: "}"$got, want ${want}" >&2
+            fail=1
+          fi
+        '')
+        cases)
+      profiles}
     # The sessions the profiles run: the variables come from the base (the leaf does not set them).
     ${lib.concatMapStrings (p: ''
         env=$(nono run --profile ${p} -- ${pkgs.coreutils}/bin/env 2>run.err) || {

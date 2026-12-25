@@ -140,10 +140,10 @@
     else if builtins.isAttrs v
     then
       lib.concatLists (map (name:
-        if name == "response_body"
-        then [[name]]
-        else under name (responseBodyPaths v.${name}))
-      (lib.attrNames v))
+          if name == "response_body"
+          then [[name]]
+          else under name (responseBodyPaths v.${name}))
+        (lib.attrNames v))
     else if builtins.isList v
     then lib.concatLists (lib.imap0 (i: x: under i (responseBodyPaths x)) v)
     else [];
@@ -166,11 +166,12 @@
     line = builtins.unsafeDiscardStringContext (lib.concatStringsSep " " args);
     pieces = builtins.split "\"([^\"]*)\"|[[:space:]]+" (lib.replaceStrings ["\\\\" "\\\n" "\\\"" "\\" "'"] ["" "" "" "" ""] line);
     # A string continues the last word, so does a quoted one; a space begins a new word.
-    words = lib.foldl' (acc: piece:
-      if piece == [null]
-      then acc ++ [""]
-      else lib.init acc ++ [(lib.last acc + lib.concatStrings (lib.toList piece))]) [""]
-    pieces;
+    words =
+      lib.foldl' (acc: piece:
+        if piece == [null]
+        then acc ++ [""]
+        else lib.init acc ++ [(lib.last acc + lib.concatStrings (lib.toList piece))]) [""]
+      pieces;
     valueOf = word: next:
       if word == flag
       then lib.optional (next != null) next
@@ -211,18 +212,18 @@ in {
         (err 10 (at ++ ["extraConfig"]) "sets exactly one of tls_client_cert and tls_client_key")
       ];
       top = lib.concatLists (map (name:
-        if name == "response_body"
-        then [] # the depth scan reports it
-        else if builtins.elem name keys.managed
-        then [
-          (err 10 (at ++ ["extraConfig" name]) "is a managed key of the object")
-        ]
-        else if builtins.elem name keys.allowed
-        then []
-        else [
-          (err 10 (at ++ ["extraConfig" name]) "is outside the allowlist")
-        ])
-      (lib.attrNames ec));
+          if name == "response_body"
+          then [] # the depth scan reports it
+          else if builtins.elem name keys.managed
+          then [
+            (err 10 (at ++ ["extraConfig" name]) "is a managed key of the object")
+          ]
+          else if builtins.elem name keys.allowed
+          then []
+          else [
+            (err 10 (at ++ ["extraConfig" name]) "is outside the allowlist")
+          ])
+        (lib.attrNames ec));
       depth =
         map (path: err 10 (at ++ ["extraConfig"] ++ path) "is no profile key of nono")
         (responseBodyPaths ec);
@@ -231,10 +232,10 @@ in {
 
     # V1: reserved setVars keys, case-sensitively.
     setVarErrs = lib.concatLists (map (name:
-      lib.optionals (name == "PATH" || lib.hasPrefix "NONO_" name) [
-        (err 1 ["setVars" name] "is reserved by nono")
-      ])
-    (lib.attrNames setVars));
+        lib.optionals (name == "PATH" || lib.hasPrefix "NONO_" name) [
+          (err 1 ["setVars" name] "is reserved by nono")
+        ])
+      (lib.attrNames setVars));
 
     # V3-V10, V14 and V15 of one custom credential.
     credErrs = k: let
@@ -395,11 +396,11 @@ in {
       ]
       # V11: every apiHosts entry is an https origin.
       ++ lib.concatLists (lib.imap0 (i: h:
-        lib.optionals (!(httpsOriginOk h)) [
-          (err 11 (at ++ ["apiHosts" i]) notOrigin)
-        ]
-        ++ tokenOriginErrs (at ++ ["apiHosts" i]) h)
-      hosts)
+          lib.optionals (!(httpsOriginOk h)) [
+            (err 11 (at ++ ["apiHosts" i]) notOrigin)
+          ]
+          ++ tokenOriginErrs (at ++ ["apiHosts" i]) h)
+        hosts)
       # V11: every token endpoint.
       ++ lib.concatLists (lib.imap0 (
           i: ep: let
@@ -418,13 +419,13 @@ in {
               (err 11 (at ++ ["tokenEndpoints" i "responseFields"]) "is empty")
             ]
             ++ lib.concatLists (lib.imap0 (j: f:
-              lib.optionals ((f.path or "") == "") [
-                (err 11 (at ++ ["tokenEndpoints" i "responseFields" j "path"]) "is empty")
-              ]
-              ++ lib.optionals ((f.format or null) != null && ((f.kind or "opaque") != "opaque" || !lib.hasInfix "{}" f.format)) [
-                (err 11 (at ++ ["tokenEndpoints" i "responseFields" j "format"]) "needs kind opaque and must contain {}")
-              ])
-            fields)
+                lib.optionals ((f.path or "") == "") [
+                  (err 11 (at ++ ["tokenEndpoints" i "responseFields" j "path"]) "is empty")
+                ]
+                ++ lib.optionals ((f.format or null) != null && ((f.kind or "opaque") != "opaque" || !lib.hasInfix "{}" f.format)) [
+                  (err 11 (at ++ ["tokenEndpoints" i "responseFields" j "format"]) "needs kind opaque and must contain {}")
+                ])
+              fields)
         )
         eps)
       # V8: the provider credential format.
@@ -460,13 +461,13 @@ in {
         (err 12 (at ++ ["provider"]) "${providerName} is not a key of credentialProviders")
       ]
       ++ lib.concatLists (lib.imap0 (i: u:
-        lib.optionals (known && !(lib.elem (u.origin or "") apiHosts)) [
-          (err 12 (at ++ ["upgrades" i "origin"]) "${u.origin or ""} is not one of the provider's api_hosts")
-        ]
-        ++ lib.optionals (!(lib.hasPrefix "/" (u.path or ""))) [
-          (err 12 (at ++ ["upgrades" i "path"]) "does not start with /")
-        ])
-      ups)
+          lib.optionals (known && !(lib.elem (u.origin or "") apiHosts)) [
+            (err 12 (at ++ ["upgrades" i "origin"]) "${u.origin or ""} is not one of the provider's api_hosts")
+          ]
+          ++ lib.optionals (!(lib.hasPrefix "/" (u.path or ""))) [
+            (err 12 (at ++ ["upgrades" i "path"]) "does not start with /")
+          ])
+        ups)
       # V10.
       ++ extraConfigErrs "credentialRoute" at (rt.extraConfig or {}) false
       # V14: nono 0.80.0 keeps its routes and its secrets in maps with one entry per name; a
@@ -495,11 +496,12 @@ in {
 
     # Ordered by rule number, then by option path: a name by its bytes, a list index
     # by its value. Nix compares two lists component by component.
-    ordered = lib.sort (a: b:
-      if a.rule != b.rule
-      then a.rule < b.rule
-      else a.path < b.path)
-    all;
+    ordered =
+      lib.sort (a: b:
+        if a.rule != b.rule
+        then a.rule < b.rule
+        else a.path < b.path)
+      all;
   in
     map (e: "${prefix}V${toString e.rule}: ${showPath e.path} ${e.detail}") ordered;
 }

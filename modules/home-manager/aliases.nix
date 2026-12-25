@@ -16,13 +16,14 @@
   # so the alias names it by a path of shell-safe characters and the hook text needs no quoting
   # in any shell the alias reaches. `dash -n` at build time: a syntax error in a sourced file
   # ends a POSIX shell, so it would stop the harness at every start rather than once here.
-  preStartFiles = lib.mapAttrs (_: h:
-    pkgs.writeTextFile {
-      name = "ai-sandbox-pre-start";
-      text = h.preStart;
-      checkPhase = "${pkgs.dash}/bin/dash -n \"$target\"";
-    })
-  (lib.filterAttrs (c: h: h.enable && builtins.match "[ \t\n\r]*" h.preStart == null) scfg.harnesses);
+  preStartFiles =
+    lib.mapAttrs (_: h:
+      pkgs.writeTextFile {
+        name = "ai-sandbox-pre-start";
+        text = h.preStart;
+        checkPhase = "${pkgs.dash}/bin/dash -n \"$target\"";
+      })
+    (lib.filterAttrs (c: h: h.enable && builtins.match "[ \t\n\r]*" h.preStart == null) scfg.harnesses);
 
   # The segment between the mkdir and the exec: the hook sourced in the alias's own `sh`, so its
   # exports reach the exec'd command; stdin from /dev/null (a piped prompt is the harness's),
@@ -154,31 +155,33 @@
   # Services get a profile but no alias: a service command is usually a management CLI of its
   # own, and an alias that shadowed it would send `<service> status` into a
   # non-interactive sandbox with no cwd grant.
-  sandboxAliases = lib.mapAttrs (command: profile:
-    mkAlias {
-      alias = command;
-      inherit command profile;
-      preStart = preStartSegment command;
-    })
-  scfg.harnessProfiles;
+  sandboxAliases =
+    lib.mapAttrs (command: profile:
+      mkAlias {
+        alias = command;
+        inherit command profile;
+        preStart = preStartSegment command;
+      })
+    scfg.harnessProfiles;
 
   # `x11` follows the variant: only one granted the X11 cookie gets the host's X11 socket dir
   # inside its private /tmp. TMPDIR is keyed on the harness's command, so `claude_gpu` shares
   # claude's scratch dir; the isolation that matters (XDG_RUNTIME_DIR) is keyed on the profile.
   # A variant with gitDirs has no `_nono` twin to name in the fail-closed hint (see below).
-  variantAliases = lib.mapAttrs (alias: e:
-    mkAlias {
-      alias =
-        if e.spec.gitDirs == []
-        then alias
-        else null;
-      inherit (e) command profile;
-      preStart = preStartSegment e.command;
-      extraArgs = e.spec.nonoArgs;
-      x11 = e.spec.x11;
-      gitDirs = e.spec.gitDirs;
-    })
-  scfg.internal.variants;
+  variantAliases =
+    lib.mapAttrs (alias: e:
+      mkAlias {
+        alias =
+          if e.spec.gitDirs == []
+          then alias
+          else null;
+        inherit (e) command profile;
+        preStart = preStartSegment e.command;
+        extraArgs = e.spec.nonoArgs;
+        x11 = e.spec.x11;
+        gitDirs = e.spec.gitDirs;
+      })
+    scfg.internal.variants;
 
   # `<alias>_nono`: every generated alias through nono only, i.e. the alias as
   # it was before the namespace isolation. Emitted only while

@@ -166,13 +166,13 @@
 
   # What the types get wrong: a rejected valid entry, or an accepted bad one.
   wronglyTyped = lib.concatLists (lib.mapAttrsToList (option: {
-    good,
-    bad,
-  }:
-    lib.optional (!(accepts option {x = good;})) "${option}: the valid entry is rejected"
-    ++ map (n: "${option}: ${n} is accepted")
-    (lib.attrNames (lib.filterAttrs (_: entry: accepts option {x = entry;}) bad)))
-  typeCases);
+      good,
+      bad,
+    }:
+      lib.optional (!(accepts option {x = good;})) "${option}: the valid entry is rejected"
+      ++ map (n: "${option}: ${n} is accepted")
+      (lib.attrNames (lib.filterAttrs (_: entry: accepts option {x = entry;}) bad)))
+    typeCases);
 
   # Every value of every enum, on one harness.
   requestBodies = ["auto" "json" "form"];
@@ -189,19 +189,20 @@
         provider
         // {
           type = "oauth_capture";
-          tokenEndpoints = map (requestBody:
-            endpoint
-            // {
-              path = "/token/${requestBody}";
-              inherit requestBody;
-              responseFields =
-                map (kind: {
-                  path = "${kind}_token";
-                  inherit kind;
-                })
-                fieldKinds;
-            })
-          requestBodies;
+          tokenEndpoints =
+            map (requestBody:
+              endpoint
+              // {
+                path = "/token/${requestBody}";
+                inherit requestBody;
+                responseFields =
+                  map (kind: {
+                    path = "${kind}_token";
+                    inherit kind;
+                  })
+                  fieldKinds;
+              })
+            requestBodies;
         };
       credentialRoutes.r.provider = "p";
     };

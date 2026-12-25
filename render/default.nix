@@ -140,18 +140,18 @@
     assert lib.assertMsg (c.programs.aiSandbox.serviceUnits == a.serviceUnits)
     "render: the fixtures run different units: ${builtins.toJSON c.programs.aiSandbox.serviceUnits}, want ${builtins.toJSON a.serviceUnits}";
       lib.concatStringsSep "\n" (lib.mapAttrsToList (s: units:
-        assert lib.assertMsg (!a.services.${s}.proxy.enable || lib.elem "${s}-proxy" units)
-        "render: the service ${s} has a proxy but serviceUnits lists no ${s}-proxy unit"; ''
-          mkdir -p "$out/${dir}/${s}"
-          ${lib.concatMapStringsSep "\n" (u: ''
-              sed ${sedArgs} ${c.xdg.configFile."systemd/user/${u}.service".source} >"$out/${dir}/${s}/${u}.service"
-            '')
-            units}
-          ${lib.optionalString a.services.${s}.proxy.enable ''
-            install -m 0644 ${pkgs.writeText "Caddyfile" (subst c.xdg.configFile."agent-web/${s}/Caddyfile".text)} "$out/${dir}/${s}/Caddyfile"
-          ''}
-        '')
-      a.serviceUnits);
+          assert lib.assertMsg (!a.services.${s}.proxy.enable || lib.elem "${s}-proxy" units)
+          "render: the service ${s} has a proxy but serviceUnits lists no ${s}-proxy unit"; ''
+            mkdir -p "$out/${dir}/${s}"
+            ${lib.concatMapStringsSep "\n" (u: ''
+                sed ${sedArgs} ${c.xdg.configFile."systemd/user/${u}.service".source} >"$out/${dir}/${s}/${u}.service"
+              '')
+              units}
+            ${lib.optionalString a.services.${s}.proxy.enable ''
+              install -m 0644 ${pkgs.writeText "Caddyfile" (subst c.xdg.configFile."agent-web/${s}/Caddyfile".text)} "$out/${dir}/${s}/Caddyfile"
+            ''}
+          '')
+        a.serviceUnits);
 
   # The service files of F_S with the proxy on other listen addresses (`<label>/<service>/...`,
   # placeholders as in services/): what the installer's PROXY_LISTEN must give (checks/install-sh).
@@ -161,8 +161,8 @@
     v6lo = "::1";
   };
   listenTree = pkgs.runCommand "ai-sandbox-render-listen" {} (lib.concatStrings (lib.mapAttrsToList (label: addr:
-    serviceFiles (eval {programs.aiSandbox.services.opencode-web.proxy.listenAddress = addr;}) label)
-  listenAddresses));
+      serviceFiles (eval {programs.aiSandbox.services.opencode-web.proxy.listenAddress = addr;}) label)
+    listenAddresses));
 
   # The profile a service's units run: the `--profile` argument of their ExecStart lines (a
   # proxy unit has none). Exactly one, and one that profiles/ holds.
@@ -211,13 +211,14 @@
   # A base's dir is followed by the base's name: the installer makes it only with that base.
   bases = import ../modules/home-manager/bases.nix {inherit lib;};
   baseOfDir = lib.listToAttrs (lib.concatLists (lib.mapAttrsToList (b: pack:
-    map (d: lib.nameValuePair (subst ("/@HOME@" + lib.removePrefix "$HOME" d)) b) bases.${pack}.dirs)
-  a.internal.baseProfiles));
-  installDirs = lib.concatMapStrings (d: let
-    s = subst d;
-  in
-    s + lib.optionalString (baseOfDir ? ${s}) " ${baseOfDir.${s}}" + "\n")
-  a.internal.activationDirs;
+      map (d: lib.nameValuePair (subst ("/@HOME@" + lib.removePrefix "$HOME" d)) b) bases.${pack}.dirs)
+    a.internal.baseProfiles));
+  installDirs =
+    lib.concatMapStrings (d: let
+      s = subst d;
+    in
+      s + lib.optionalString (baseOfDir ? ${s}) " ${baseOfDir.${s}}" + "\n")
+    a.internal.activationDirs;
 
   tree =
     pkgs.runCommand "ai-sandbox-render" {nativeBuildInputs = [pkgs.jq pkgs.gnugrep];}

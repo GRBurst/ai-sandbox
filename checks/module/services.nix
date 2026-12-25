@@ -194,12 +194,13 @@ in
     {
       # Every sandboxed unit of every service starts through the wrapper with --workdir and
       # --strict-broker-path and empties AI_SANDBOX_RELAX.
-      condition = lib.all (n:
-        lib.hasPrefix (wrap both) (exec both n)
-        && lib.hasInfix " --workdir ${home}/projects " (exec both n)
-        && lib.hasInfix " --strict-broker-path " (exec both n)
-        && lib.elem "AI_SANDBOX_RELAX=" (envOf both n))
-      sandboxed;
+      condition =
+        lib.all (n:
+          lib.hasPrefix (wrap both) (exec both n)
+          && lib.hasInfix " --workdir ${home}/projects " (exec both n)
+          && lib.hasInfix " --strict-broker-path " (exec both n)
+          && lib.elem "AI_SANDBOX_RELAX=" (envOf both n))
+        sandboxed;
       message = "services: every sandboxed unit starts through ai-sandbox-run with --workdir and --strict-broker-path";
     }
     {

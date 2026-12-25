@@ -105,14 +105,14 @@ in {
       # The preset: today's twins, `<profile>-gpu`, with the module's GPU switches (per-leaf
       # defaults, so a consumer can override one leaf of a twin).
       variants = lib.mkIf (cfg.enable && cfg.gpu.enable) (lib.mapAttrs (_: command:
-        lib.mapAttrs (_: lib.mkDefault) {
-          harness = command;
-          suffix = "gpu";
-          allowGpu = true;
-          x11 = cfg.gpu.display;
-          nonoArgs = cfg.gpu.args;
-        })
-      cfg.gpu.variants);
+          lib.mapAttrs (_: lib.mkDefault) {
+            harness = command;
+            suffix = "gpu";
+            allowGpu = true;
+            x11 = cfg.gpu.display;
+            nonoArgs = cfg.gpu.args;
+          })
+        cfg.gpu.variants);
 
       internal.variants =
         lib.mapAttrs (_: v: {

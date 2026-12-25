@@ -62,11 +62,12 @@ in
         # carry any part of it. The ai-sandbox bases are exempt: their socket
         # grants are the pack's own, byte for byte (the `bases` check), which the
         # profiles inherited from the pack before.
-        condition = (h: let
-          ps = lib.attrValues (removeAttrs (aiEmittedProfiles h) (lib.attrNames aiBasePack));
-        in
-          ps != [] && lib.all (p: !(p ? linux) && aiUnixSocketGrants p == {}) ps)
-        home;
+        condition =
+          (h: let
+            ps = lib.attrValues (removeAttrs (aiEmittedProfiles h) (lib.attrNames aiBasePack));
+          in
+            ps != [] && lib.all (p: !(p ? linux) && aiUnixSocketGrants p == {}) ps)
+          home;
         message = "ai-mediation-off: no profile may carry linux.* or unix_socket* while unixMediation is off";
       }
     ];
@@ -77,21 +78,22 @@ in
         # expected string, i.e. the nono-only string with the wrapper argv
         # inserted after `exec`. Derived from the options, so an alias added
         # later is covered without editing this list.
-        condition = (h: let
-          a = h.home.shellAliases;
-          s = h.programs.aiSandbox;
-          gpu = lib.optionals h.programs.aiSandbox.gpu.enable (lib.attrNames h.programs.aiSandbox.gpu.variants);
-        in
-          aiGeneratedAliases h
-          != []
-          && lib.all (n: lib.hasInfix " exec ai-sandbox-run " (a.${n} or "")) (aiGeneratedAliases h)
-          && lib.all (c: a.${c} == aiExpectedAlias h c s.harnessProfiles.${c}) (lib.attrNames s.harnessProfiles)
-          && lib.all (v: let
-            c = h.programs.aiSandbox.gpu.variants.${v};
+        condition =
+          (h: let
+            a = h.home.shellAliases;
+            s = h.programs.aiSandbox;
+            gpu = lib.optionals h.programs.aiSandbox.gpu.enable (lib.attrNames h.programs.aiSandbox.gpu.variants);
           in
-            a.${v} == aiExpectedGpuAlias h v c "${s.harnessProfiles.${c}}-gpu")
-          gpu)
-        home;
+            aiGeneratedAliases h
+            != []
+            && lib.all (n: lib.hasInfix " exec ai-sandbox-run " (a.${n} or "")) (aiGeneratedAliases h)
+            && lib.all (c: a.${c} == aiExpectedAlias h c s.harnessProfiles.${c}) (lib.attrNames s.harnessProfiles)
+            && lib.all (v: let
+              c = h.programs.aiSandbox.gpu.variants.${v};
+            in
+              a.${v} == aiExpectedGpuAlias h v c "${s.harnessProfiles.${c}}-gpu")
+            gpu)
+          home;
         message = "ai-alias-wrapped: every generated alias must exec ai-sandbox-run before nono";
       }
       {
@@ -99,16 +101,17 @@ in
         # twin `<alias>_nono` that is exactly its nono-only string -- the alias as
         # it was before the isolation -- and never reaches the wrapper. Set equality on the
         # `_nono` keys, so a missing twin and a stray one both fail.
-        condition = (h: let
-          a = h.home.shellAliases;
-          want = map (n: "${n}_nono") (aiTwinnedAliases h);
-          got = lib.filter (lib.hasSuffix "_nono") (lib.attrNames a);
-        in
-          lib.sort lib.lessThan got
-          == lib.sort lib.lessThan want
-          && lib.all (n: a."${n}_nono" == (aiExpectedNonoAliases h).${n}) (aiTwinnedAliases h)
-          && lib.all (t: !(lib.hasInfix "ai-sandbox-run" t)) (aiNonoTwinsOf h))
-        home;
+        condition =
+          (h: let
+            a = h.home.shellAliases;
+            want = map (n: "${n}_nono") (aiTwinnedAliases h);
+            got = lib.filter (lib.hasSuffix "_nono") (lib.attrNames a);
+          in
+            lib.sort lib.lessThan got
+            == lib.sort lib.lessThan want
+            && lib.all (n: a."${n}_nono" == (aiExpectedNonoAliases h).${n}) (aiTwinnedAliases h)
+            && lib.all (t: !(lib.hasInfix "ai-sandbox-run" t)) (aiNonoTwinsOf h))
+          home;
         message = "ai-alias-nono-twins: every generated alias (but a variant with gitDirs) needs <alias>_nono equal to its nono-only string";
       }
       {

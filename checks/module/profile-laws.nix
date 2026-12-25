@@ -192,13 +192,14 @@
   routing = hostCounts: routes:
     valid
     // {
-      credentialProviders = lib.mapAttrs (name: n:
-        baseProvider
-        // {
-          tokenEndpoints = [(baseEndpoint // {host = "https://${name}.example";})];
-          apiHosts = lib.genList (i: "https://${name}-${toString i}.example") n;
-        })
-      hostCounts;
+      credentialProviders =
+        lib.mapAttrs (name: n:
+          baseProvider
+          // {
+            tokenEndpoints = [(baseEndpoint // {host = "https://${name}.example";})];
+            apiHosts = lib.genList (i: "https://${name}-${toString i}.example") n;
+          })
+        hostCounts;
       credentialRoutes = lib.mapAttrs (_: provider: {inherit provider;}) routes;
     };
   # The state the validator sees for a stack of layers.
@@ -379,9 +380,9 @@ in
     ++ [
       (row "layers: cacheVars is the bottom setVars layer, below profileDefaults"
         (lib.all (stack:
-          (resolveLayerEnvCreds (lib.mapAttrs (_: v: {setVars = v;}) stack // {cacheVars = entriesOf "cache";})).setVars
-          == lastDefined ([(entriesOf "cache")] ++ bottomUp stack))
-        (stacksOf tombstoneValues)))
+            (resolveLayerEnvCreds (lib.mapAttrs (_: v: {setVars = v;}) stack // {cacheVars = entriesOf "cache";})).setVars
+            == lastDefined ([(entriesOf "cache")] ++ bottomUp stack))
+          (stacksOf tombstoneValues)))
 
       # The x11 rule belongs to the variant: it needs a variant layer, and it leaves a
       # denyVars the variant itself brings alone.
@@ -445,14 +446,14 @@ in
       # real secret in it: it is denied, whatever the layers say about denyVars.
       (row "env sources: the variable of a credential on any layer is denied after the resolved denyVars, whatever sets those"
         (lib.all (layer:
-          lib.all (stack:
-            (resolveLayerEnvCreds (lib.mapAttrs (name: denyVars:
-              {inherit denyVars;}
-              // lib.optionalAttrs (name == layer) {customCredentials = {a = {credentialKey = "env://KEY";};};})
-            stack)).denyVars
-            == lastSet [] (bottomUp stack) ++ ["KEY"])
-          (stacksOf (l: [null [] [l]])))
-        layerNames))
+            lib.all (stack:
+              (resolveLayerEnvCreds (lib.mapAttrs (name: denyVars:
+                  {inherit denyVars;}
+                  // lib.optionalAttrs (name == layer) {customCredentials = {a = {credentialKey = "env://KEY";};};})
+                stack)).denyVars
+              == lastSet [] (bottomUp stack) ++ ["KEY"])
+            (stacksOf (l: [null [] [l]])))
+          layerNames))
       (row "env sources: credentialKey and every env:// string in extraConfig count, whether the credential is active or not"
         (lib.all (c:
           lib.all (activate:
@@ -1074,9 +1075,9 @@ in
         (accepts "V10 accepts every allowlisted key of ${at}" (map kind.make kind.allowed))
         (row "V10 rejects every managed key of ${at}, whatever its value"
           (lib.all (name:
-            lib.all (v: textsOf (kind.make {${name} = v;}) == ["${key name} is a managed key of the object"])
-            ["x" null])
-          kind.managed))
+              lib.all (v: textsOf (kind.make {${name} = v;}) == ["${key name} is a managed key of the object"])
+              ["x" null])
+            kind.managed))
         (row "V10 rejects a key outside the allowlist of ${at}, whatever its value"
           (lib.all (v: textsOf (kind.make {bogus = v;}) == ["${key "bogus"} is outside the allowlist"]) ["x" null]))
         (expect "V10 rejects a top-level response_body of ${at} once, whatever its value" [(key "response_body")]
@@ -1180,9 +1181,9 @@ in
         (map (p: endpoint {path = p;}) ["/" "/token" "/v1/auth/oidc/callback" "/a-b_c.d~e/%7Ex/@s:t/(u)!$&'+,;="]))
       (row "V11 rejects an endpoint path that no request matches"
         (lib.all (p:
-          textsOf (endpoint {path = p;})
-          == ["V11: credentialProviders.provider-1.tokenEndpoints[0].path is not the exact path of a request: it starts with / and has no wildcard, query or fragment, or nono would not capture the token"])
-        ["" "token" "/client/*/login" "/**" "/token?a=1" "/token?" "/token#x" "/client/{id}/login" "/token " "/to ken" "/token\n" "/a\\b" "/tökén"]))
+            textsOf (endpoint {path = p;})
+            == ["V11: credentialProviders.provider-1.tokenEndpoints[0].path is not the exact path of a request: it starts with / and has no wildcard, query or fragment, or nono would not capture the token"])
+          ["" "token" "/client/*/login" "/**" "/token?a=1" "/token?" "/token#x" "/client/{id}/login" "/token " "/to ken" "/token\n" "/a\\b" "/tökén"]))
 
       # nono looks a token endpoint up by host and path alone and takes the first it finds,
       # of any provider.
@@ -1296,11 +1297,11 @@ in
         ])
       (expect "V12 rejects a provider that a higher layer deleted" ["V12: credentialRoutes.route-1.provider"]
         (map (layer:
-          resolved {
-            defaults = {inherit (valid) credentialProviders credentialRoutes;};
-            ${layer} = {credentialProviders = {provider-1 = null;};};
-          })
-        ["pack" "spec" "variant"]))
+            resolved {
+              defaults = {inherit (valid) credentialProviders credentialRoutes;};
+              ${layer} = {credentialProviders = {provider-1 = null;};};
+            })
+          ["pack" "spec" "variant"]))
 
       # V13: without a route nono does not start its proxy for a provider, and the
       # sandbox reads the real token from the token endpoint.
@@ -1341,11 +1342,11 @@ in
       ])
       (expect "V13 rejects a provider whose route a higher layer deleted" ["V13: credentialProviders.provider-1"]
         (map (layer:
-          resolved {
-            defaults = {inherit (valid) credentialProviders credentialRoutes;};
-            ${layer} = {credentialRoutes = {route-1 = null;};};
-          })
-        ["pack" "spec" "variant"]))
+            resolved {
+              defaults = {inherit (valid) credentialProviders credentialRoutes;};
+              ${layer} = {credentialRoutes = {route-1 = null;};};
+            })
+          ["pack" "spec" "variant"]))
 
       # V14: nono 0.80.0 keeps its routes and its secrets in maps with one key per name, and a
       # credential route has the name `r`, or `r_0`, `r_1`, ... for several apiHosts.
@@ -1487,14 +1488,14 @@ in
         ]))
       (expect "V14 sees the credentials of the resolved layers" ["V14: credentialRoutes.a"]
         (map (layer:
-          resolved {
-            defaults = {
-              inherit (valid) credentialProviders;
-              credentialRoutes = {a = {provider = "provider-1";};};
-            };
-            ${layer} = {customCredentials = {a = baseCred;};};
-          })
-        ["pack" "spec" "variant"]))
+            resolved {
+              defaults = {
+                inherit (valid) credentialProviders;
+                credentialRoutes = {a = {provider = "provider-1";};};
+              };
+              ${layer} = {customCredentials = {a = baseCred;};};
+            })
+          ["pack" "spec" "variant"]))
       # Which names an unknown provider would give a route is not known.
       (expect "V14 says nothing about a route whose provider is unknown" ["V12: credentialRoutes.a.provider"]
         [
@@ -1653,14 +1654,14 @@ in
         ])
       (expect "V16 sees the credentials and the providers of the resolved layers" ["V16: customCredentials.b.upstream"]
         (map (layer:
-          resolved {
-            defaults = {
-              credentialProviders = {provider-1 = baseProvider;};
-              credentialRoutes = {r = {provider = "provider-1";};};
-            };
-            ${layer} = {customCredentials = {b = baseCred // {upstream = "https://auth.example/v1";};};};
-          })
-        ["pack" "spec" "variant"]))
+            resolved {
+              defaults = {
+                credentialProviders = {provider-1 = baseProvider;};
+                credentialRoutes = {r = {provider = "provider-1";};};
+              };
+              ${layer} = {customCredentials = {b = baseCred // {upstream = "https://auth.example/v1";};};};
+            })
+          ["pack" "spec" "variant"]))
 
       # The values of a flag in the `nonoArgs` of an alias, as the shell of the alias and
       # nono read them.

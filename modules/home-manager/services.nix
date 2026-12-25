@@ -192,8 +192,8 @@
   # Every unit name the enabled services ask for, the proxies included; `unitsOf` merges them
   # with `//`, so a duplicate would silently replace a unit.
   requestedUnits = lib.concatLists (lib.mapAttrsToList (name: s:
-    lib.attrNames s.units ++ lib.optional s.proxy.enable (proxyUnitOf name))
-  enabled);
+      lib.attrNames s.units ++ lib.optional s.proxy.enable (proxyUnitOf name))
+    enabled);
   duplicateUnits = lib.unique (lib.filter (u: lib.count (x: x == u) requestedUnits > 1) requestedUnits);
 
   # The service profile is named after the service and shares the profile emitter with the
