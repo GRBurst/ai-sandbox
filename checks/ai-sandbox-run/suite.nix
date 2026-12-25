@@ -118,6 +118,13 @@ runCommand name {
     [ ! -e "$NIX_BUILD_TOP/sd-ran" ] || fail "start-in-runtime-dir: $d: command ran"
     (cd "$FX/$d" && AI_SANDBOX_RELAX=tmp,session,docker,system "$W" -- true) || fail "start-in-runtime-dir: $d refused with nothing to hide"
   done
+  # case start-in-tmp (S4.3): the same for the host's /tmp, with the sockets of ssh-agent and tmux.
+  rc=0; (cd /tmp && "$W" -- touch "$NIX_BUILD_TOP/st-ran") 2>err || rc=$?
+  [ "$rc" = 1 ] && grep -q "cannot start in /tmp: .* project directory" err || fail "start-in-tmp: exit $rc, $(cat err)"
+  rc=0; TMPDIR=/tmp "$W" -- touch "$NIX_BUILD_TOP/st-ran" 2>err || rc=$?
+  [ "$rc" = 1 ] && grep -q "TMPDIR cannot be /tmp: .* below it" err || fail "start-in-tmp: TMPDIR: exit $rc, $(cat err)"
+  [ ! -e "$NIX_BUILD_TOP/st-ran" ] || fail "start-in-tmp: command ran"
+  (cd /tmp && AI_SANDBOX_RELAX=tmp "$W" -- true) || fail "start-in-tmp: refused with nothing to hide"
   # case env-hidden-unset: variables naming a path the isolation hides are
   # removed (an agent gets "unset", not a dangling socket path); variables
   # naming a survivor, or the runtime dir itself, are kept.

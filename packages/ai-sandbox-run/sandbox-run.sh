@@ -110,12 +110,13 @@ rt="$runtime_root/$uid"
 run=${runtime_root%/*}
 # The project and TMPDIR come back into the isolation (section 3). A shared root
 # must not: it would bring every socket below it along.
-if on session || on docker || on system; then
-  for d in "$run" /var/run "$runtime_root" "$rt"; do
-    [ ! . -ef "$d" ] || die 1 "cannot start in $PWD: the agent would see every socket there; change to your project directory first"
-    [ ! "$TMPDIR" -ef "$d" ] || die 1 "TMPDIR cannot be $TMPDIR: the agent would see every socket there; use a directory below it"
-  done
-fi
+shared=()
+if on session || on docker || on system; then shared+=("$run" /var/run "$runtime_root" "$rt"); fi
+if on tmp; then shared+=(/tmp); fi
+for d in "${shared[@]}"; do
+  [ ! . -ef "$d" ] || die 1 "cannot start in $PWD: the agent would see every socket there; change to your project directory first"
+  [ ! "$TMPDIR" -ef "$d" ] || die 1 "TMPDIR cannot be $TMPDIR: the agent would see every socket there; use a directory below it"
+done
 # The project and TMPDIR by the name the caller uses and with its links resolved:
 # /var/run/user/... is a name of /run/user/... .
 own_dirs=("$TMPDIR" "$(cd -- "$TMPDIR" && pwd -P)" "$PWD" "$(pwd -P)")

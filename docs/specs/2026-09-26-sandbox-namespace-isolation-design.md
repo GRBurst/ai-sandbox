@@ -188,7 +188,8 @@ but enables the URL relay (D7).
   `TMPDIR`, When it starts, Then it exits 1 naming `TMPDIR`.
 - **S4.3 (refusal)** Given the cwd or `TMPDIR` is `/run`, `/run/user` or the
   user runtime dir, by any name, When the wrapper starts with `session`, `docker`
-  or `system` on, Then it exits 1 naming the directory and what to do. Both come
+  or `system` on, or `/tmp` with `tmp` on, Then it exits 1 naming the directory and
+  what to do. Both come
   back into the isolation, so every socket below them would too.
 - **S5.1 (repetition)** Given a repo without `.git/config.worktree` and without
   `core.hooksPath`, When `pi` runs and exits twice, Then the project's file list
