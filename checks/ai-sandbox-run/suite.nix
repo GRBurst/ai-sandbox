@@ -282,6 +282,19 @@ runCommand name {
 
   # ---- T1.6: terminals (R13) -------------------------------------------------
   python3 ${./terminals.py} "$W" || fail "terminals"
+  # case shm-link: a host whose /dev/shm is a link, as in some containers: its target is
+  # there, and an empty one if it leads nowhere.
+  shm_host() { # shm_host TARGET COMMAND...: a /dev like that around the command
+    local dev=() d
+    for d in null zero full random urandom tty ptmx; do dev+=(--dev-bind "/dev/$d" "/dev/$d"); done
+    bwrap --dev-bind / / --tmpfs /dev "''${dev[@]}" --dir /dev/pts --symlink /proc/self/fd /dev/fd \
+      --symlink "$1" /dev/shm --symlink /nowhere/log /dev/log -- "''${@:2}"
+  }
+  mkdir "$FX/shm"
+  shm='echo hi >/dev/shm/x && grep -qx hi /dev/shm/x && [ "$(readlink /dev/log)" = /nowhere/log ]'
+  shm_host "$FX/shm" "$W" -- sh -c "$shm" || fail "shm-link: a link to a directory"
+  grep -qx hi "$FX/shm/x" || fail "shm-link: not the host's shared memory"
+  shm_host /nowhere/shm "$W" -- sh -c "$shm" || fail "shm-link: a link to nowhere"
 
   # ---- T2.1: url-check table (R12) ------------------------------------------
   export AI_SANDBOX_OPEN_URLS='{"allow_origins":["https://github.com","https://claude.ai"],"allow_localhost":true}'

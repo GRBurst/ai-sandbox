@@ -70,6 +70,15 @@ if [ ${#relaxed[@]} -gt 0 ]; then
   )" >&2
 fi
 on() { has "$1" "${default_layers[@]}" && ! has "$1" "${relaxed[@]}"; }
+# Makes each link of the host inside too, with the text it has. One readlink for all
+# of them: a fork each would be felt at the start.
+links() {
+  local to i
+  [ $# -gt 0 ] || return 0
+  mapfile -d '' to < <("$coreutils/readlink" -z -- "$@")
+  [ ${#to[@]} -eq $# ] || die 1 "a link in ${1%/*} changed during the start; try again"
+  for ((i = 0; i < $#; i++)); do args+=(--symlink "${to[i]}" "${*:i+1:1}"); done
+}
 
 case ${TMPDIR:-} in
   /*) ;;
@@ -108,20 +117,25 @@ if on pid; then args+=(--unshare-pid --proc /proc); fi
 # this: programs need its grant on /dev/pts for the terminals they make.
 if on terminal; then
   args+=(--dev /dev)
+  found=()
   for d in /dev/*; do
     case ${d#/dev/} in
       null | zero | full | random | urandom | fd | stdin | stdout | stderr | core) ;; # from --dev
       pts | ptmx | pty* | tty* | console | vcs* | hvc* | hvsi* | rfcomm*) ;;          # terminals
       *)
-        # A link stays a link: to a terminal (udev's names), it leads nowhere.
-        if [ -L "$d" ]; then
-          args+=(--symlink "$("$coreutils/readlink" -- "$d")" "$d")
+        # A link stays a link: to a terminal (udev's names), it leads nowhere. But
+        # /dev/shm is a directory from --dev already, which gets what the link leads to.
+        if [ -L "$d" ] && [ "$d" != /dev/shm ]; then
+          found+=("$d")
+        elif [ -L "$d" ] && [ ! -d "$d" ]; then
+          args+=(--tmpfs "$d")
         elif [ -d "$d" ] || [ -r "$d" ] || [ -w "$d" ]; then
           args+=(--dev-bind-try "$d" "$d")
         fi
         ;;
     esac
   done
+  links "${found[@]}"
   # bwrap's /dev/console is the terminal it was started in. nono gives a program
   # a terminal of its own in between and lets it read /dev/console: cover it, or
   # the program could read on while you use that terminal for something else.

@@ -223,7 +223,8 @@ but enables the URL relay (D7).
   whatever other layers are relaxed: no other pseudo-terminal, no console, no
   serial line, by no name, none on an inherited descriptor above 2. `/dev/console`
   is `/dev/null`. A service has no terminal. The own terminal keeps raw mode,
-  size changes, job control and the keys' signals; the host's other devices stay.
+  size changes, job control and the keys' signals; the host's other devices stay,
+  also where `/dev/shm` is a link, as in some containers (case `shm-link`).
 - **R14** `programs.aiSandbox.unixMediation.enable` (default false); when true
   every profile carries `linux.af_unix_mediation = "pathname"` and exactly:
   connect to the Nix daemon and nscd sockets; connect and bind below `$TMPDIR`
