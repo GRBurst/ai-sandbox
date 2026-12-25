@@ -1,7 +1,7 @@
 # What the module does to the home itself: installs nono, the isolation wrapper and the harnesses'
-# own packages (`harnesses.<n>.package`, when set), sets `NONO_AUTO_MIGRATE` (bare profile names only;
-# the packs the profiles extend are pulled by hand, see the README), and creates the directories nono
-# grants but never creates (the per-harness cache dirs, the per-profile editor runtime dirs).
+# own packages (`harnesses.<n>.package`, when set), sets `NONO_AUTO_MIGRATE` with `autoInstallPacks`
+# (off by default: the packs the profiles extend are pulled by hand at their pinned version, see the
+# README), and creates the directories nono grants but never creates (the per-harness cache dirs, the per-profile editor runtime dirs).
 {
   config,
   lib,
@@ -114,8 +114,8 @@ in {
           (d: ''run install -d -m 0700 "${d}"'')
           scfg.internal.activationDirs);
 
-      # nono does not fetch a pack a profile names in `extends`, so a missing or other-version pack
-      # breaks that agent's runs until `nono pull` names it. This only names the line (offline:
+      # nono starts nothing while a pack that a profile extends is missing, and itself offers only the
+      # newest version, not the pinned one. This only names the line (offline:
       # one `nono list`, no pull, never a failed activation); scripts/packs is the pin. A listing
       # that cannot be read (nono missing, failing, hanging, other output) is one warning that
       # names every line, not one "missing" per pack.

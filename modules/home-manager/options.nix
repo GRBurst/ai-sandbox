@@ -68,13 +68,14 @@ in {
 
     autoInstallPacks = lib.mkOption {
       type = lib.types.bool;
-      default = true;
+      default = false;
       description = ''
-        Set NONO_AUTO_MIGRATE, so nono installs the registry pack of a bare
-        profile name (`nono run --profile claude`) without prompting. It does
-        not fetch a pack that a profile names in `extends`, as every generated
-        profile does: pull those once (`nono pull <pack>@<version>`, the
-        versions in `scripts/packs` of this repository).
+        Set NONO_AUTO_MIGRATE=1, so nono installs a missing registry pack that
+        a profile extends without asking: the newest version, not the one that
+        `scripts/packs` of this repository pins and the profiles are tested
+        with. Off, nono does not start while a pack is missing (in a terminal
+        it asks first): pull each pack once, `nono pull <pack>@<version>`. A
+        pack that nono already has is left as it is either way.
       '';
     };
 

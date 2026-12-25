@@ -1,5 +1,5 @@
 # What the sandbox module does to the home itself: the packages it installs,
-# the session variable that lets nono install its packs, and the directories activation
+# the session variable that lets nono install packs, and the directories activation
 # creates. Over the standalone fixtures of ./lib.nix; wired by ./default.nix as
 # ai-sandbox-home.
 {
@@ -12,7 +12,14 @@
   on = aiNoNvf.config;
   noIso = (aiFixtureWith {programs.aiSandbox.isolation.enable = false;}).config;
   off = (aiFixtureWith {programs.aiSandbox.enable = false;}).config;
-  noPacks = (aiFixtureWith {programs.aiSandbox.autoInstallPacks = false;}).config;
+  autoPacks = (aiFixtureWith {programs.aiSandbox.autoInstallPacks = true;}).config;
+  autoPacksOff =
+    (aiFixtureWith {
+      programs.aiSandbox = {
+        enable = false;
+        autoInstallPacks = true;
+      };
+    }).config;
   # The bwrap the wrapper execs: `isolation.bwrap` as a path or a package providing bin/bwrap.
   bwrapLine = hm: lib.filter (lib.hasPrefix "bwrap=") (lib.splitString "\n" hm.programs.aiSandbox.runPackage.text);
   stubBwrap = pkgs.writeShellScriptBin "bwrap" "exit 0";
@@ -50,11 +57,10 @@ in
     }
     {
       condition =
-        on.home.sessionVariables.NONO_AUTO_MIGRATE or null
-        == "1"
-        && !(noPacks.home.sessionVariables ? NONO_AUTO_MIGRATE)
-        && !(off.home.sessionVariables ? NONO_AUTO_MIGRATE);
-      message = "ai-sandbox home: NONO_AUTO_MIGRATE=1 follows autoInstallPacks and the enable switch";
+        !(on.home.sessionVariables ? NONO_AUTO_MIGRATE)
+        && autoPacks.home.sessionVariables.NONO_AUTO_MIGRATE or null == "1"
+        && !(autoPacksOff.home.sessionVariables ? NONO_AUTO_MIGRATE);
+      message = "ai-sandbox home: NONO_AUTO_MIGRATE=1 only with autoInstallPacks, and never when disabled";
     }
     {
       # nono grants paths but never creates them: every harness's persistent cache dir must exist

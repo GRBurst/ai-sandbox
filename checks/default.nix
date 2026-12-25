@@ -74,6 +74,9 @@
       # The wrapper around the real nono: a sandboxed program reaches no terminal but its own.
       terminal-nono = import ./terminal-nono.nix {inherit pkgs lib render;};
 
+      # The real nono without the pack a shipped profile extends: it stops, and pulls nothing.
+      missing-pack = import ./missing-pack.nix {inherit pkgs lib render home-manager;};
+
       # The installer without Nix: dependencies, put, manifest, uninstall.
       install-sh = import ./install-sh {inherit pkgs lib self render;};
 

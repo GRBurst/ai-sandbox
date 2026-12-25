@@ -21,7 +21,7 @@
       lib.listToAttrs (lib.concatMap (h: twins h h) (lib.attrNames p.harnessProfiles)
         ++ lib.concatLists (lib.mapAttrsToList (alias: e: twins alias e.command) p.internal.variants));
     gpu = lib.concatLists (lib.mapAttrsToList (alias: e: lib.optionals e.spec.allowGpu [alias "${alias}_nono"]) p.internal.variants);
-    session.NONO_AUTO_MIGRATE = toString render.fs.home.sessionVariables.NONO_AUTO_MIGRATE;
+    session.NONO_AUTO_MIGRATE = toString (render.fs.home.sessionVariables.NONO_AUTO_MIGRATE or "");
   });
 in
   pkgs.runCommand "install-sh" {

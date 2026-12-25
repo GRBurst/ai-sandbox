@@ -18,7 +18,7 @@ from them (`profiles/`, `shell/`, `sysctl/`, `services/`, `services-nono/`,
 - `homeModules.default`: Home Manager module, key `ai-sandbox#ai-sandbox`.
 - `nixosModules.default`: NixOS module, key `ai-sandbox#ai-sandbox-nixos`.
 - `packages.<system>.ai-sandbox-run`: the isolation wrapper (bubblewrap around nono).
-- `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`, `terminal-nono`,
+- `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`, `terminal-nono`, `missing-pack`,
   `shellcheck`, `actionlint`, `run-portable`, `install-sh`, `readme-deps`, `doc-refs`,
   `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `phantom-env`, `phantom-swap`, `nono-services`, `existing-flake-example`;
   the module checks (`checks/module`) `fixtures`, `isolation`, `profiles`, `aliases`,
@@ -110,13 +110,18 @@ What `enable = true` gives you, with every default:
 - The profiles extend nono registry packs (`nolabs-ai/claude`, `nolabs-ai/opencode`,
   `nolabs-ai/pi`, `nolabs-ai/antigravity`; the claude and opencode ones
   through the ai-sandbox bases, which load the pack's hook and plugin), which
-  nono must have before the first run: nono does not fetch a pack that a profile names in `extends`
-  (`autoInstallPacks` sets `NONO_AUTO_MIGRATE`, which covers bare profile
-  names such as `--profile claude` only). Pull each once, at the version
+  nono must have before the first run. Pull each once, at the version
   pinned in `scripts/packs` of this repository (raw:
   `https://raw.githubusercontent.com/GRBurst/ai-sandbox/<ref>/scripts/packs`),
-  for example `nono pull nolabs-ai/claude@0.1.4`. Without the pack an alias
-  fails with "base profile 'nolabs-ai/claude' not found". The Home Manager
+  for example `nono pull nolabs-ai/claude@0.1.4`. Without the pack nono starts
+  nothing: it asks its registry whether the pack exists and names a `nono pull`
+  line without a version; in a terminal it first offers to install the pack. Both
+  give you the newest version, not the pinned one the profiles are tested with.
+  `autoInstallPacks = true` (`NONO_AUTO_MIGRATE=1`) lets nono install that newest
+  version unasked in your shells; the service units do not set the variable. A
+  pack nono already has is left as it is.
+  (nono 0.80.0 knows no such offer and fails with "base profile
+  'nolabs-ai/claude' not found", whatever the option says.) The Home Manager
   activation only warns when a pack is missing or at another version, or when
   nono's pack list cannot be read, and names the same `nono pull` line; it
   never pulls.
@@ -356,9 +361,8 @@ and `pi_notes` would run `ai-sandbox-run` and fail with "not found"; define the
 nono-only alias instead:
 `alias pi_notes="$(ai_sandbox_alias_string --nono-only pi pi-claude-notes)"`.
 
-The profiles extend nono registry packs, which nono does not fetch by itself:
-`NONO_AUTO_MIGRATE=1`, which `aliases.sh` exports, covers bare profile names,
-not a pack named in `extends`. So `scripts/install.sh install` pulls each pack
+The profiles extend nono registry packs. nono itself offers only the newest
+version of a missing one, so `scripts/install.sh install` pulls each pack
 an installed profile extends that nono does not have, at the version
 `scripts/packs` pins (`nono pull <pack>@<version>`: nono checks the pack's
 signature and wires it into the agent's own configuration, such as its hooks).
@@ -414,7 +418,7 @@ the Home Manager module's.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `autoInstallPacks` | `true` | Set `NONO_AUTO_MIGRATE`, so nono installs the pack of a bare profile name (`nono run --profile claude`) without prompting; it does not fetch the packs the profiles extend: pull those once (see "Install with Nix"). |
+| `autoInstallPacks` | `false` | Set `NONO_AUTO_MIGRATE=1`, so nono installs a missing pack that a profile extends without asking: the newest version, not the pinned one. Off, nothing starts until you pull the pack (see "Install with Nix") |
 | `editor.appName` | `"nvf"` | The editor's `NVIM_APPNAME`; its XDG dirs are named after it. |
 | `editor.enable` | `false` | Grant the editor to every profile: its state and cache dirs and a per-profile runtime dir. |
 | `editor.readFile` | `[ ]` | Single files every profile may read while the editor grants are on (e.g. a theme mode file). |

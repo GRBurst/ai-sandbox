@@ -529,7 +529,7 @@ cp "$REPO/profiles/claude-local.json" "$(pdir)/"
 run_installer install
 expect_rc 0
 
-# nono may rewrite an installed profile (NONO_AUTO_MIGRATE): a reinstall takes it
+# an installed profile that somebody changed: a reinstall takes it
 # back, uninstall removes the profiles
 new_case profiles-reclaimed
 run_installer install
@@ -1541,8 +1541,8 @@ expect_rc 0
 expect_err "cannot read the nono version"
 
 # ---- nono's registry packs -----------------------------------------------------
-# The shipped profiles extend registry packs that nono does not fetch by itself
-# (NONO_AUTO_MIGRATE skips a name with a slash), so the installer pulls each one
+# The shipped profiles extend registry packs, and nono itself offers only their
+# newest version, so the installer pulls each one
 # an installed profile extends and nono lacks, at the version of scripts/packs,
 # and records it; uninstall removes exactly the recorded packs.
 packs_of() { echo "$H/.local/share/ai-sandbox/packs"; }

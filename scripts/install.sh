@@ -63,8 +63,8 @@
 # exception is the nono packs (below): `nono pull` and `nono remove` write and
 # undo their wiring in the agent configurations of your home.
 #
-# nono does not fetch a pack that a profile names in `extends` (NONO_AUTO_MIGRATE
-# covers bare profile names only), so after every check and before the first
+# nono itself offers only the newest version of a missing pack (and with
+# NONO_AUTO_MIGRATE=1 installs it unasked), so after every check and before the first
 # file is written, each registry pack an installed profile extends, or an
 # installed shipped base is made from (install/bases.json), that nono lacks is
 # pulled at the version scripts/packs pins; a failed pull refuses the install.
@@ -766,7 +766,7 @@ install_layers() {
   put "$tmpdir/layers" "$layers_file" 0644
 }
 
-# Copies (not links: nono may rewrite a profile under NONO_AUTO_MIGRATE; a
+# Copies (not links: an edit must not reach this checkout; a
 # reinstall takes it back) of the chosen profiles into profile_dir.
 copy_profiles() {
   local f
