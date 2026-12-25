@@ -5,6 +5,10 @@
 #
 # A session holds only phantom tokens, so a real secret in the log can only come from nono's
 # swap. Every session is searched for the real secret and every log for the phantom.
+#
+# The cases `past-*` show what nono does behind the module's rules V13 and V16 and with a token
+# in a JSON array. They pin nono's behaviour: a nono that changes it makes them red, and the
+# rule and the README are then to be read again.
 {
   pkgs,
   lib,
@@ -77,10 +81,14 @@
     };
   };
 
-  # What the token endpoint answers, and the phantoms the client must see instead.
+  # What the token endpoint answers, by path, and the phantoms the client must see instead.
   tokens = {
     access_token = "real-access-token";
     refresh_token = "real-refresh-token";
+  };
+  answers = {
+    "/oauth/token" = tokens;
+    "/oauth/array".sessions = [{inherit (tokens) access_token;}];
   };
 
   curl = "${pkgs.curl}/bin/curl -sS --fail-with-body --max-time 20";
@@ -108,6 +116,24 @@
     ${curl} -H 'x-case: refresh' -d grant_type=refresh_token -d "refresh_token=$refresh" "https://localhost:$2/oauth/token"
   '';
 
+  # The status of a request nono is to refuse. `past-base-url` takes the way around the capture
+  # that V16 closes; without `--noproxy`, curl sends the login that nono asks for there.
+  status = "-o /dev/null -w '%{http_code}'";
+  pastClients = lib.mapAttrsToList client {
+    past-no-route = ''
+      login=$(${curl} -H 'x-case: login' -d grant_type=authorization_code "https://localhost:$2/oauth/token")
+      printf 'login=%s\n' "$login"
+      access=$(${jq} -r .access_token <<<"$login")
+      printf 'call=%s\n' "$(${curl} ${status} -H 'x-case: call' -H "Authorization: Bearer $access" "https://localhost:$1/v1/models")"
+    '';
+    past-array = ''
+      ${curl} -w '\nlogin=%{http_code}\n' -H 'x-case: login' -d grant_type=authorization_code "https://localhost:$2/oauth/array" || true
+    '';
+    past-base-url = ''
+      printf 'login=%s\n' "$(${curl} -H 'x-case: login' -d grant_type=authorization_code "$API_BASE_URL/oauth/token")"
+    '';
+  };
+
   harness = name: extra:
     {
       profileName = name;
@@ -115,6 +141,28 @@
       include = ["nix_runtime"];
     }
     // extra;
+  oauthHarness = name: path: accessToken:
+    harness name {
+      credentialProviders.login = {
+        tokenEndpoints = [
+          {
+            host = "https://${tokenPlaceholder}";
+            inherit path;
+            responseFields = [
+              {
+                path = accessToken;
+                format = "sk-test-{}";
+              }
+              {path = "refresh_token";}
+            ];
+            requestBody = "form";
+            requestNonceFields = ["refresh_token"];
+          }
+        ];
+        apiHosts = ["https://${apiPlaceholder}"];
+      };
+      credentialRoutes.api.provider = "login";
+    };
   fixture = helpers.aiFixtureWith {
     programs.aiSandbox = {
       package = pkgs.nono;
@@ -131,32 +179,21 @@
           })
         modes
         // {
-          swap-oauth = harness "swap-oauth" {
-            credentialProviders.login = {
-              tokenEndpoints = [
-                {
-                  host = "https://${tokenPlaceholder}";
-                  path = "/oauth/token";
-                  responseFields = [
-                    {
-                      path = "access_token";
-                      format = "sk-test-{}";
-                    }
-                    {path = "refresh_token";}
-                  ];
-                  requestBody = "form";
-                  requestNonceFields = ["refresh_token"];
-                }
-              ];
-              apiHosts = ["https://${apiPlaceholder}"];
-            };
-            credentialRoutes.api.provider = "login";
-          };
+          swap-oauth = oauthHarness "swap-oauth" "/oauth/token" "access_token";
+          past-no-route = oauthHarness "past-no-route" "/oauth/token" "access_token";
+          past-array = oauthHarness "past-array" "/oauth/array" "sessions.access_token";
+          past-base-url = oauthHarness "past-base-url" "/oauth/token" "access_token";
         };
     };
   };
   inherit (fixture) config;
-  names = lib.attrNames modes ++ ["swap-oauth"];
+  names = lib.attrNames modes ++ ["swap-oauth" "past-no-route" "past-array" "past-base-url"];
+
+  # What the module refuses (V13, V16), put into the profile it emits.
+  pastEdits = {
+    past-no-route = "del(.credential_routes)";
+    past-base-url = ".credential_providers.login |= (.api_hosts = [.token_endpoints[0].host])";
+  };
 
   # The two upstreams, on ports of the kernel's choice, printed once both listen. The log
   # entry is written before the answer, so it is there when the client is done. Basic logins
@@ -166,7 +203,7 @@
     import { createServer } from "node:https";
 
     const tls = { key: readFileSync("leaf.key"), cert: readFileSync("leaf.pem") };
-    const serve = (server, answer) =>
+    const serve = (server, answers) =>
       new Promise((resolve) => {
         const s = createServer(tls, (req, res) => {
           let body = "";
@@ -179,17 +216,18 @@
             const entry = { server, url: req.url, headers: req.headers, basic, body };
             appendFileSync("requests", JSON.stringify(entry) + "\n");
             res.writeHead(200, { "content-type": "application/json" });
-            res.end(answer);
+            res.end(JSON.stringify(answers[req.url] ?? {}));
           });
         });
         s.listen(0, "127.0.0.1", () => resolve(s.address().port));
       });
-    console.log(await serve("api", "{}"), await serve("token", process.argv[2]));
+    console.log(await serve("api", {}), await serve("token", JSON.parse(process.argv[2])));
   '';
 in
   pkgs.runCommand "phantom-swap" {
     nativeBuildInputs =
       [pkgs.nono pkgs.jq pkgs.openssl pkgs.nodejs-slim config.programs.aiSandbox.runPackage oauthClient]
+      ++ pastClients
       ++ lib.mapAttrsToList modeClient modes;
   } ''
     # beside the home, not around it (./nono-why.nix): nono refuses a grant
@@ -212,7 +250,7 @@ in
       exit 1
     }
 
-    exec 3< <(node ${upstream} ${q (builtins.toJSON tokens)} 2>upstream.err)
+    exec 3< <(node ${upstream} ${q (builtins.toJSON answers)} 2>upstream.err)
     if ! read -r -t 60 -u 3 api token; then
       echo "phantom-swap: the upstream did not start: $(cat upstream.err)" >&2
       exit 1
@@ -223,6 +261,11 @@ in
           <<<${q config.xdg.configFile."nono/profiles/${n}.json".text} >"$XDG_CONFIG_HOME/nono/profiles/${n}.json"
       '')
       names}
+    ${lib.concatStrings (lib.mapAttrsToList (n: edit: ''
+        jq ${q edit} "$XDG_CONFIG_HOME/nono/profiles/${n}.json" >edited.json
+        mv edited.json "$XDG_CONFIG_HOME/nono/profiles/${n}.json"
+      '')
+      pastEdits)}
 
     # run CASE ALIAS SECRET: one session of the alias, with SECRET in nono's REAL_KEY. Leaves
     # what the session printed in `session` and what the servers received in `requests`. No
@@ -278,7 +321,36 @@ in
     received swap-oauth call api .headers.authorization ${q "Bearer ${tokens.access_token}"}
     received swap-oauth refresh token .body ${q "grant_type=refresh_token&refresh_token=${tokens.refresh_token}"}
 
-    # The same through the wrapper: the session has a pid namespace of its own.
+    # printed CASE NAME WANT: the client printed WANT as NAME.
+    printed() {
+      local got
+      got=$(sed -n "s/^$2=//p" <<<"$session")
+      [ "$got" = "$3" ] || red "$1: $2 is '$got', want '$3'; stderr: $(cat session.err)"
+    }
+
+    # A provider without a route (V13): nono 0.84.0 captures its tokens, but has no way to use
+    # them, so no call arrives. nono 0.80.0 gives the client the real tokens.
+    run past-no-route ${q config.home.shellAliases.past-no-route_nono} unused
+    absent past-no-route ${tokens.access_token}
+    absent past-no-route ${tokens.refresh_token}
+    phantom past-no-route "$(sed -n 's/^login=//p' <<<"$session" | jq -r .access_token)" 'sk-test-[0-9a-f]{64}'
+    printed past-no-route call 502
+    [[ $(cat requests) != */v1/models* ]] || red "past-no-route: the call reached a server: $(cat requests)"
+
+    # An `access_token` inside a JSON array cannot be replaced: nono 0.84.0 refuses the whole
+    # answer. nono 0.80.0 passes it on when the field is listed.
+    run past-array ${q config.home.shellAliases.past-array_nono} unused
+    absent past-array ${tokens.access_token}
+    received past-array login token .url /oauth/array
+    printed past-array login 502
+
+    # An API host that is the token endpoint's too (V16): through nono's address for the route
+    # the client gets the real token. Red here means that nono now captures it.
+    run past-base-url ${q config.home.shellAliases.past-base-url_nono} unused
+    received past-base-url login token .url /oauth/token
+    printed past-base-url login ${q (builtins.toJSON tokens)}
+
+    # A custom credential through the wrapper: the session has a pid namespace of its own.
     custom isolated ${q config.home.shellAliases.swap-header} ${secret} ${q modes.swap-header.at} ${q modes.swap-header.want}
     [[ $session == *"pid:["* && $session != *"$(readlink /proc/self/ns/pid)"* ]] ||
       red "isolated: the session did not run in the isolation: $session"

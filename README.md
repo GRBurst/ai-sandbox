@@ -494,7 +494,7 @@ the Home Manager module's.
 | `packDefaults.<name>.readFile` | `[ ]` | Read-only single files of every profile of the pack. |
 | `packDefaults.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `packDefaults.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
-| `package` | `pkgs.nono` | The nono sandbox CLI. |
+| `package` | `pkgs.nono` | The nono sandbox CLI, of any version: see [The nono version](#the-nono-version). |
 | `profileDefaults.allow` | `[ ]` | Read+write paths every profile is granted. |
 | `profileDefaults.allowVars` | `[ ]` | An exclusive allowlist of environment variables (`*` is a wildcard): when non-empty, only matching variables pass, so list `HOME` and `PATH` too, and `denyVars` still wins. `[ ]` is no allowlist (every variable not denied passes). A higher layer's list replaces this one. |
 | `profileDefaults.caseInsensitiveVars` | `false` | Match the allow and deny lists case-insensitively. |
@@ -1003,6 +1003,37 @@ the pack grants already.
 - What a session commits to a `gitDirs` repository lands in its work tree when
   you check it out (for a bare repository of your config files: your shell
   start-up files); review it first.
+
+### The nono version
+
+The profiles, the wrapper and the rules V1 to V16 are tested with the nono of this
+repository's `flake.lock`, 0.84.0 (`profiles/NONO_VERSION`). `package` takes any version and
+is by default the nono of your own nixpkgs; the module does not check it, and
+`scripts/install.sh` only warns about one that is older than the tested one. Use 0.81.0 or
+newer: nono has published these security advisories.
+
+| advisory | severity | what it is | closed |
+| --- | --- | --- | --- |
+| GHSA-p39g-3xw6-83jx | high | `io_uring` gets around the Unix socket mediation (`unixMediation.enable`) | 0.81.0 |
+| GHSA-p398-cgqf-c48x | low | the sandbox can crash nono's proxy, and the audit record is lost | 0.81.0 |
+| GHSA-vwvh-p2j9-535r | high | a race gets around the Unix socket mediation and the proxy-only network | 0.83.0, only with `linux.isolate` in the profile |
+| GHSA-f5g6-w9hv-f5qm | low | one sandbox can use the named sockets of another one's nono | 0.83.0, only with `security.session_socket_auth` in the profile |
+
+The module has no option for the last two settings, so with the generated profiles these two
+stay open on every version.
+
+With nono 0.80.0 as `package` the first two are open as well, and:
+
+- where the rules V13 and V14 do not see a mistake (see "They do not see" under
+  [Environment filtering and phantom tokens](#environment-filtering-and-phantom-tokens)), a real
+  secret can reach the sandbox or the wrong host; nono 0.84.0 captures the token or refuses to
+  start;
+- a listed `access_token`, `refresh_token` or `id_token` inside a JSON array reaches the sandbox
+  as the real token; 0.84.0 refuses the response;
+- a login whose token endpoint answers form-urlencoded fails with a 502;
+- a missing registry pack stops the start without a hint (see "Install with Nix").
+
+Versions before 0.80.0 are not tested.
 
 ## Checks
 

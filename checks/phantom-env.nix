@@ -2,9 +2,9 @@
 # synthetic harnesses, in a hermetic home (the ./nono-why.nix recipe): the three
 # environment-filtering cases with `nono run` and `env`, the `env://` credentials with
 # `nono run` too (nono starts its proxy and loads the secrets; no request is made, the
-# build has no network), the OAuth provider with `nono run --dry-run`, and the
-# jq-planted top-level `interactive` key nono 0.80.0 must refuse. Wired by
-# ./default.nix as phantom-env.
+# build has no network), the OAuth provider with `nono run --dry-run`, and two
+# profiles nono must refuse, edited past the module: a top-level `interactive` key, and one
+# name for a credential and a route (V14). Wired by ./default.nix as phantom-env.
 #
 # The harnesses extend nono's built-in `default` with group `nix_runtime`
 # and nothing else, so what a case shows is the module's own env/credential
@@ -327,7 +327,7 @@ in
     ''}
     ${credentialCase "11" "phantom-bw" ["BW_SESSION"] ["PHANTOM_KEY"] ["BW_SESSION"]}
     # The same custom-credential profile with a top-level `interactive` key the
-    # jq plants: nono 0.80.0 rejects the profile, so the dry run must fail and name
+    # jq plants: nono rejects the profile, so the dry run must fail and name
     # that key. The copy's file name avoids the word, so only the rejection says it.
     jq '.interactive = true' "$XDG_CONFIG_HOME/nono/profiles/phantom-custom.json" >"$XDG_CONFIG_HOME/nono/profiles/phantom-planted.json"
     if REAL_UPSTREAM_KEY=dummy-test-key nono run --dry-run --profile phantom-planted -- ${trueBin} >planted.out 2>planted.err; then
@@ -337,6 +337,23 @@ in
       cat planted.err >&2
       grep -qF 'unknown field `interactive`' planted.err || {
         echo "phantom-env: nono rejected the planted copy without naming the interactive key" >&2
+        fail=1
+      }
+    fi
+    # One name for a route and a credential (V14): nono 0.84.0 does not start. nono 0.80.0
+    # starts, and sends the credential's secret to the provider's host.
+    (
+      cd "$XDG_CONFIG_HOME/nono/profiles"
+      jq -s '.[1].network.custom_credentials.real as $c
+        | .[0] | .network.custom_credentials.upgrade = $c | .network.credentials = ["upgrade"]' \
+        phantom-oauth.json phantom-custom.json >phantom-equal.json
+    )
+    if REAL_UPSTREAM_KEY=dummy-test-key nono run --profile phantom-equal -- ${trueBin} >equal.out 2>equal.err; then
+      echo "phantom-env: nono started with one name for a credential and a route" >&2
+      fail=1
+    else
+      grep -qF "route 'upgrade' is configured more than once with different settings" equal.err || {
+        echo "phantom-env: nono refused one name for a credential and a route for another reason: $(cat equal.err)" >&2
         fail=1
       }
     fi

@@ -88,11 +88,12 @@
 
       # The real nono on the module's own env-filtering and phantom-token profiles:
       # `nono run` for the filtering and the `env://` credentials, a dry run for the OAuth
-      # provider, and the `interactive` key nono 0.80.0 must refuse.
+      # provider, and two profiles nono must refuse.
       phantom-env = import ./phantom-env.nix {inherit pkgs lib home-manager;};
 
       # The real nono against two local HTTPS servers: they receive the real secrets of the
-      # module's custom credentials and OAuth providers, the session only phantom tokens.
+      # module's custom credentials and OAuth providers, the session only phantom tokens. And
+      # what nono does with the profiles that the module refuses.
       phantom-swap = import ./phantom-swap.nix {inherit pkgs lib home-manager;};
 
       # The module's table of nono's built-in credential services is what the pinned nono ships.

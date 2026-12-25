@@ -1519,15 +1519,15 @@ expect_err "unknown service 'nope'"
 
 # ---- nono version -------------------------------------------------------------
 mkdir -p "$REPO/profiles"
-printf '0.80.0\n' >"$REPO/profiles/NONO_VERSION"
-for v in 0.79.9 0.8.0; do
+printf '0.84.0\n' >"$REPO/profiles/NONO_VERSION"
+for v in 0.83.9 0.9.0; do
   new_case "nono-older-$v"
   ENVV=(NONO_STUB_VERSION="$v")
   run_installer install
   expect_rc 0
-  expect_err "older than 0.80.0"
+  expect_err "older than 0.84.0"
 done
-for v in 0.80.0 0.81.2 1.0.0; do
+for v in 0.84.0 0.85.2 1.0.0; do
   new_case "nono-current-$v"
   ENVV=(NONO_STUB_VERSION="$v")
   run_installer install
