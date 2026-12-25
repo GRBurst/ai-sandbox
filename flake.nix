@@ -3,7 +3,7 @@
 
   inputs = {
     # Pinned revs for the checks; consumers `follows` their own anyway.
-    nixpkgs.url = "github:NixOS/nixpkgs/31ecbaca1bdefa45dffc409f0250bd8039ea0010";
+    nixpkgs.url = "github:NixOS/nixpkgs/cdaea047fcab9e534ffff5011e32872ec500665d";
     home-manager = {
       url = "github:nix-community/home-manager/1e3ebeb683d055d1675d3f64e6d2b186cb2ee504";
       inputs.nixpkgs.follows = "nixpkgs";
