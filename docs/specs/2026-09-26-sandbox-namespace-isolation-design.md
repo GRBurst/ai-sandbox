@@ -167,6 +167,10 @@ but enables the URL relay (D7).
   Then it exits non-zero, stderr names `pi_nono`, and no agent starts.
 - **S4.2 (refusal)** Given the wrapper invoked with a relative or missing
   `TMPDIR`, When it starts, Then it exits 1 naming `TMPDIR`.
+- **S4.3 (refusal)** Given the cwd or `TMPDIR` is `/run`, `/run/user` or the
+  user runtime dir, by any name, When the wrapper starts with `session`, `docker`
+  or `system` on, Then it exits 1 naming the directory and what to do. Both come
+  back into the isolation, so every socket below them would too.
 - **S5.1 (repetition)** Given a repo without `.git/config.worktree` and without
   `core.hooksPath`, When `pi` runs and exits twice, Then the project's file list
   (`git status --porcelain --ignored`, `find`) equals the one before.
@@ -276,7 +280,7 @@ Inputs the scenarios do not name; each has its case in the wrapper suite.
 The sections of `checks/ai-sandbox-run/suite.nix`; the comments there name them.
 
 - **T1.1** Arguments, relax tokens, `TMPDIR`, `PATH` (R8, S3.1, S3.2, S4.2, RF5).
-- **T1.2** Hiding the session, Docker and system sockets (R2, S1.1, S1.4).
+- **T1.2** Hiding the session, Docker and system sockets (R2, S1.1, S1.4, S4.3).
 - **T1.3** `pid`, `userns`, `tmp` and the X11 socket directory (R5, S2.1, S2.4,
   S2.5, S6.1, RF2).
 - **T1.4** The git layer (R6, S2.2, S2.3, S5.1, RF1, RF3, RF4).

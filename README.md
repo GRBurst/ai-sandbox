@@ -841,7 +841,9 @@ Three ways to switch it off:
 
 The wrapper fails closed: if the isolation cannot be built (a distribution that
 restricts unprivileged user namespaces, for example), the agent does not start
-and the message names the `_nono` alias. The design is in
+and the message names the `_nono` alias. It also refuses to start in `/run`,
+`/run/user` or your runtime dir itself, or with `TMPDIR` set to one of them, since
+the agent would see every socket there; a project below them is fine. The design is in
 `docs/specs/2026-09-26-sandbox-namespace-isolation-design.md`.
 
 ### Extra git directories

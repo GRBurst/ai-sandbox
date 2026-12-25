@@ -108,6 +108,16 @@ runCommand name {
   (cd "$FX/varrun/user/$uid/proj" && AI_SANDBOX_RELAX=tmp "$W" -- sh -c '[ "$(pwd -P)" = "$1" ] && touch made' _ "$FX/run/user/$uid/proj") || fail "dir-by-link: the project is not there"
   [ -e "$FX/run/user/$uid/proj/made" ] || fail "dir-by-link: write lost"
   TMPDIR=$FX/varrun/user/$uid/agent/tmp AI_SANDBOX_RELAX=tmp "$W" -- sh -c 'touch "$TMPDIR/made"' || fail "dir-by-link: TMPDIR is not there"
+  # case start-in-runtime-dir (S4.3): the runtime dir, by any name, as the project or as TMPDIR
+  # would come back whole, with every socket in it.
+  for d in run run/user "run/user/$uid" "varrun/user/$uid"; do
+    rc=0; (cd "$FX/$d" && AI_SANDBOX_RELAX=tmp,session "$W" -- touch "$NIX_BUILD_TOP/sd-ran") 2>err || rc=$?
+    [ "$rc" = 1 ] && grep -q "cannot start in $FX/$d: .* project directory" err || fail "start-in-runtime-dir: $d: exit $rc, $(cat err)"
+    rc=0; TMPDIR=$FX/$d AI_SANDBOX_RELAX=tmp "$W" -- touch "$NIX_BUILD_TOP/sd-ran" 2>err || rc=$?
+    [ "$rc" = 1 ] && grep -q "TMPDIR cannot be $FX/$d: .* below it" err || fail "start-in-runtime-dir: TMPDIR=$d: exit $rc, $(cat err)"
+    [ ! -e "$NIX_BUILD_TOP/sd-ran" ] || fail "start-in-runtime-dir: $d: command ran"
+    (cd "$FX/$d" && AI_SANDBOX_RELAX=tmp,session,docker,system "$W" -- true) || fail "start-in-runtime-dir: $d refused with nothing to hide"
+  done
   # case env-hidden-unset: variables naming a path the isolation hides are
   # removed (an agent gets "unset", not a dangling socket path); variables
   # naming a survivor, or the runtime dir itself, are kept.
