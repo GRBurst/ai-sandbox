@@ -855,7 +855,8 @@ Consumer notes on `/run`, for an upgrade from 2.2.0 or older:
   is deleted, its programs and secrets are gone for them.
 
 Consumer note: `terminal` came later than the other layers. An
-`isolation.layers` list of your own does not have it until you add it.
+`isolation.layers` list of your own does not have it until you add it; the module
+warns about such a list.
 
 Three ways to switch it off:
 

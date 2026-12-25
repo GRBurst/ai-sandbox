@@ -200,6 +200,24 @@ in
         condition = aiFailedWith {programs.aiSandbox.isolation.runPaths = ["/run/postgresql" "/run/users/x" "/run/a..b/.c" "/run/docker.sock"];} == [];
         message = "isolation.runPaths below /run must satisfy every module assertion";
       }
+      {
+        # `terminal` came later than the other layers: a list written before it lacks it.
+        condition = let
+          warned = iso: extra: lib.length (lib.filter (lib.hasPrefix "ai-sandbox: programs.aiSandbox.isolation.layers lacks \"terminal\"") (with_ {programs.aiSandbox = {isolation = iso;} // extra;}).warnings);
+          old = ["session" "docker" "system" "pid" "tmp" "git" "userns"];
+        in
+          warned {layers = old;} {}
+          == 1
+          && warned {} {} == 0
+          && warned {layers = ["terminal"];} {} == 0
+          && warned {
+            layers = old;
+            enable = false;
+          } {}
+          == 0
+          && warned {layers = old;} {enable = false;} == 0;
+        message = "an isolation.layers list without terminal must give one warning while the isolation is on, no other list one";
+      }
     ]
     ++ import ./profile-rows.nix {inherit lib helpers;} {
       home = h;

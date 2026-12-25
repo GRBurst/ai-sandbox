@@ -321,6 +321,13 @@ in {
       }
     ];
 
+    warnings = lib.optional (isolationEnabled && !(lib.elem "terminal" scfg.isolation.layers)) ''
+      ai-sandbox: programs.aiSandbox.isolation.layers lacks "terminal". Every agent can open
+      all terminals of your account, read what you type there (a password for sudo) and
+      write on them. That layer came later than the others: add it to your list. To
+      relax it for a single run, use AI_SANDBOX_RELAX=terminal.
+    '';
+
     # mkDefault so shell-specific modules (the terminal kit's zsh) can still
     # override individual aliases.
     home.shellAliases =
