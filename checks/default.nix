@@ -71,6 +71,9 @@
       # The suite of the Nix wrapper, against the installed portable wrapper.
       run-portable = import ./run-portable.nix {inherit pkgs lib self;};
 
+      # The wrapper around the real nono: a sandboxed program reaches no terminal but its own.
+      terminal-nono = import ./terminal-nono.nix {inherit pkgs lib render;};
+
       # The installer without Nix: dependencies, put, manifest, uninstall.
       install-sh = import ./install-sh {inherit pkgs lib self render;};
 

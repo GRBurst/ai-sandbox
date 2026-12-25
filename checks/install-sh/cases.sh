@@ -231,8 +231,8 @@ for v in $wrapper_vars; do grep -q "^$v=" "$bin" || fail "$c: the wrapper does n
 [ "$(assign "$bin" shim_bin)" = "$lx/shim" ] || fail "$c: shim_bin"
 [ "$(assign "$bin" url_relay)" = "$lx/ai-sandbox-url-relay" ] || fail "$c: url_relay"
 [ -x "$(assign "$bin" coreutils)/id" ] || fail "$c: coreutils is not a directory with id"
-[ "$(assign "$bin" all_layers)" = "(session docker system pid tmp git userns)" ] || fail "$c: all_layers"
-[ "$(assign "$bin" default_layers)" = "(session docker system pid tmp git userns)" ] || fail "$c: default_layers"
+[ "$(assign "$bin" all_layers)" = "(session docker system pid tmp git userns terminal)" ] || fail "$c: all_layers"
+[ "$(assign "$bin" default_layers)" = "(session docker system pid tmp git userns terminal)" ] || fail "$c: default_layers"
 [ "$(assign "$bin" runtime_root)" = /run/user ] || fail "$c: runtime_root"
 # sandbox-run.sh follows the preamble verbatim, and the helpers verbatim too
 tail -n "$(wc -l <"$src/sandbox-run.sh")" "$bin" | cmp -s - "$src/sandbox-run.sh" || fail "$c: the wrapper body is not sandbox-run.sh"
@@ -338,7 +338,7 @@ ENVV=(AI_SANDBOX_DEFAULTS="$work/defaults-nopid.json")
 run_installer install
 expect_rc 0
 bin=$H/.local/bin/ai-sandbox-run
-[ "$(assign "$bin" all_layers)" = "(session docker system pid tmp git userns)" ] || fail "$c: all_layers must stay the shipped list"
+[ "$(assign "$bin" all_layers)" = "(session docker system pid tmp git userns terminal)" ] || fail "$c: all_layers must stay the shipped list"
 [ "$(assign "$bin" default_layers)" = "(session docker system tmp git userns)" ] || fail "$c: default_layers from the defaults file"
 [ "$(assign "$bin" runtime_root)" = /tmp/fx/run/user ] || fail "$c: runtime_root from the defaults file"
 [ "$(assign "$bin" docker_sockets)" = "(/tmp/fx/docker.sock /tmp/fx/absent.sock)" ] || fail "$c: docker_sockets from the defaults file"

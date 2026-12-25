@@ -1,4 +1,4 @@
-{"layers": ["session", "docker", "system", "pid", "tmp", "git", "userns"],
+{"layers": ["session", "docker", "system", "pid", "tmp", "git", "userns", "terminal"],
  "runtimeRoot": "/run/user",
  "sockets": {"docker": ["/run/docker.sock", "/run/podman/podman.sock"],
              "system": ["/run/dbus/system_bus_socket", "/run/avahi-daemon/socket"]}}

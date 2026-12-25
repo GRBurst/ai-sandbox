@@ -14,6 +14,8 @@
   procps,
   gnugrep,
   findutils,
+  python3,
+  bubblewrap,
 }: {
   name,
   W,
@@ -28,8 +30,8 @@
   extraInputs ? [],
 }:
 runCommand name {
-  nativeBuildInputs = [socat util-linux git coreutils procps gnugrep findutils] ++ extraInputs;
-  meta.description = "ai-sandbox-run builds real isolations; layers, relax, git, fail-closed, URL relay";
+  nativeBuildInputs = [socat util-linux git coreutils procps gnugrep findutils python3 bubblewrap] ++ extraInputs;
+  meta.description = "ai-sandbox-run builds real isolations; layers, relax, git, terminals, fail-closed, URL relay";
 } ''
   set -euo pipefail
   ${pre}W=${W}
@@ -261,6 +263,9 @@ runCommand name {
   [ "$rc" = 126 ] || fail "fail-closed: exit $rc, want 126"
   grep -q "run 'pi_nono'" err || fail "fail-closed: hint missing"
   [ ! -e "$NIX_BUILD_TOP/inner-ran" ] || fail "fail-closed: command ran"
+
+  # ---- T1.6: terminals (R13) -------------------------------------------------
+  python3 ${./terminals.py} "$W" || fail "terminals"
 
   # ---- T2.1: url-check table (R12) ------------------------------------------
   export AI_SANDBOX_OPEN_URLS='{"allow_origins":["https://github.com","https://claude.ai"],"allow_localhost":true}'

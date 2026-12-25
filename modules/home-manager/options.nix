@@ -91,9 +91,10 @@ in {
       enable =
         lib.mkEnableOption ''
           the namespace isolation around nono (ai-sandbox-run): hides the user
-          runtime dir, Docker/system sockets, other processes and the host /tmp,
-          and makes the repo's git hooks/config read-only. Adds a `<alias>_nono`
-          twin of every alias but a variant with gitDirs
+          runtime dir, Docker/system sockets, other processes, the host /tmp and
+          every terminal but the agent's own, and makes the repo's git
+          hooks/config read-only. Adds a `<alias>_nono` twin of every alias
+          but a variant with gitDirs
         ''
         // {default = true;};
 

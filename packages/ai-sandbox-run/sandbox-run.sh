@@ -88,6 +88,40 @@ args=(--dev-bind / / --unshare-user --die-with-parent)
 if on userns; then args+=(--disable-userns); fi
 if on pid; then args+=(--unshare-pid --proc /proc); fi
 
+# --- 1b. terminals (R13, D11) --------------------------------------------------
+# The account may open every terminal of its own by name, so with the host's
+# /dev a sandboxed program can read what is typed in any of them. It gets a /dev
+# with a devpts instance of its own instead: the terminals it makes are in there,
+# its own one it has on its descriptors and as /dev/tty, and the others have no
+# name. The host's other devices come back, those that exist now. nono cannot do
+# this: programs need its grant on /dev/pts for the terminals they make.
+if on terminal; then
+  args+=(--dev /dev)
+  for d in /dev/*; do
+    case ${d#/dev/} in
+      null | zero | full | random | urandom | fd | stdin | stdout | stderr | core) ;; # from --dev
+      pts | ptmx | pty* | tty* | console | vcs* | hvc* | hvsi* | rfcomm*) ;;          # terminals
+      *)
+        # A link stays a link: to a terminal (udev's names), it leads nowhere.
+        if [ -L "$d" ]; then
+          args+=(--symlink "$("$coreutils/readlink" -- "$d")" "$d")
+        elif [ -d "$d" ] || [ -r "$d" ] || [ -w "$d" ]; then
+          args+=(--dev-bind-try "$d" "$d")
+        fi
+        ;;
+    esac
+  done
+  # bwrap's /dev/console is the terminal it was started in. nono gives a program
+  # a terminal of its own in between and lets it read /dev/console: cover it, or
+  # the program could read on while you use that terminal for something else.
+  args+=(--dev-bind /dev/null /dev/console --remount-ro /dev)
+  # A terminal the caller left open on a further descriptor needs no name.
+  for fd in "/proc/$$/fd/"*; do
+    fd=${fd##*/}
+    if [ "$fd" -gt 2 ] && [ -t "$fd" ]; then exec {fd}>&-; fi
+  done
+fi
+
 # --- 2. tmpfs layers -----------------------------------------------------------
 if on session && [ -d "$rt" ]; then args+=(--tmpfs "$rt"); fi
 if on tmp; then args+=(--tmpfs /tmp); fi

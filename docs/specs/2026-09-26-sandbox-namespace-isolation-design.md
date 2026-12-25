@@ -60,6 +60,7 @@ but enables the URL relay (D7).
 | `tmp` | private `/tmp`; display GPU twins see the X11 socket directory and nothing else of `/tmp` |
 | `git` | repository metadata (`.git/hooks`, `config`, `config.worktree`, an in-project `core.hooksPath`) read-only |
 | `userns` | no nested user namespaces |
+| `terminal` | a `/dev` of its own with a private devpts instance: of the user's terminals only the one the agent was started in, none for a service; the host's other devices as they are |
 
 ## 3. Verified facts
 
@@ -75,6 +76,12 @@ but enables the URL relay (D7).
   namespace, tmpfs) inside a Nix build sandbox when user namespaces are
   available there; that sandbox has a private writable `/tmp` in which sockets
   can be created, and no `/run`.
+- **F8** The kernel lets every process of an account open every terminal of that
+  account by name (`/dev/pts/N`, and `/dev/ttyN` after a login there), read what
+  is typed and write on it. nono's group `system_read_linux_core` grants
+  `/dev/pts` read+write, and an agent needs that grant for the terminals it makes
+  itself; a profile cannot name the agent's own one. Seen: a sandboxed program got
+  the password typed in another terminal in every try.
 
 ## 4. Decisions
 
@@ -112,6 +119,14 @@ but enables the URL relay (D7).
   when git operates on it. One config file is read alone, includes off, from
   `/`, so git discovers no repository (case `git-no-exec` of the wrapper
   suite; also cited as RF3).
+- **D11 Terminals: a new `/dev` with its own devpts, the host's other devices
+  bound back.** A layer with a token of its own, so that no other token gives the
+  terminals back. Terminals are left out by name and every other device stays,
+  because a missing device breaks an agent for no gain. Rejected: an empty
+  `/dev/pts` (nothing inside could make a terminal); a private devpts over
+  `/dev/pts` alone (bwrap mounts one only as part of a whole `/dev`, and a second
+  namespace for it fails where AppArmor restricts them); a narrower nono profile
+  (F8).
 
 ## 5. Scenarios
 
@@ -119,6 +134,10 @@ but enables the URL relay (D7).
   path of §1 with `test -e`, Then each test is false.
 - **S1.4** Given `pi` started, When the agent binds a socket in `$TMPDIR` and
   connects to it 10 times, Then 10/10 connects succeed.
+- **S1.5** Given a second terminal of the user's, When an agent, started in a
+  terminal or as a service, tries to read or write it and the user types a
+  password there, Then the agent cannot open it and the password reaches the
+  program that asked for it.
 - **S2.1 (refusal)** Given `pi` started, When the agent lists numeric entries of
   `/proc`, Then none belongs to a process outside the isolation.
 - **S2.2 (refusal)** Given a repo at the cwd, When the agent writes
@@ -181,8 +200,8 @@ but enables the URL relay (D7).
   `hooks/`, `config`, `config.worktree` and an in-project `core.hooksPath` are
   read-only; determined without running git inside that repository.
 - **R8** `AI_SANDBOX_RELAX` accepts a comma-separated subset of the tokens
-  `session docker system pid tmp git userns browser`; an unknown token exits 2
-  before anything starts; relaxed tokens are announced on stderr once.
+  `session docker system pid tmp git userns terminal browser`; an unknown token
+  exits 2 before anything starts; relaxed tokens are announced on stderr once.
 - **R9** Every generated alias has a nono alias `<alias>_nono` equal to that
   alias's string without the isolation.
 - **R10** `programs.aiSandbox.isolation.enable` (bool, default true) and
@@ -195,6 +214,12 @@ but enables the URL relay (D7).
   relax hint on stderr. With `browser` relaxed, a URL is opened in the user's
   session iff it matches the profile's resolved `open_urls`; services ignore
   `AI_SANDBOX_RELAX`.
+- **R13** With `terminal` on, a process inside can open no terminal but the one
+  the agent was started in (its descriptors, `/dev/tty`) and those made inside,
+  whatever other layers are relaxed: no other pseudo-terminal, no console, no
+  serial line, by no name, none on an inherited descriptor above 2. `/dev/console`
+  is `/dev/null`. A service has no terminal. The own terminal keeps raw mode,
+  size changes, job control and the keys' signals; the host's other devices stay.
 - **R14** `programs.aiSandbox.unixMediation.enable` (default false); when true
   every profile carries `linux.af_unix_mediation = "pathname"` and exactly:
   connect to the Nix daemon and nscd sockets; connect and bind below `$TMPDIR`
@@ -262,6 +287,8 @@ The sections of `checks/ai-sandbox-run/suite.nix`; the comments there name them.
   each alone and from `/`, and binds every existing in-tree target and in-tree
   `core.hooksPath` read-only; out-of-tree targets are left (D10).
 - **T1.5** Fail closed (R11, S4.1).
+- **T1.6** Terminals (R13, S1.5); `checks/terminal-nono.nix` runs the same cases
+  with the real nono inside.
 - **T2.1** The URL check's table (R12, S3.6, K6).
 - **T2.2** The shim refuses by default (S2.6).
 - **T2.3** The relay (S3.5, S3.6, S5.2).

@@ -14,7 +14,8 @@
 # wrapper is missing or the sockets are visible: that is the red run.
 #
 # The desktop sockets are only tested for existence (test -S); nothing here
-# connects to them. It writes a throwaway repo under
+# connects to them. The terminal the probe must not open is one this script
+# makes; no other terminal is touched. It writes a throwaway repo under
 # ~/.cache/ai-sandbox-smoke.XXXXXX and a marker file in /tmp, and removes
 # both on exit (KEEP=1 keeps the repo and prints its path).
 #
@@ -37,6 +38,7 @@ die() {
 command -v "$wrapper" >/dev/null ||
   die "wrapper '$wrapper' not found; switch first (nixos-rebuild test) or set AI_SANDBOX_RUN"
 command -v nono >/dev/null || die "nono not found on PATH"
+command -v script >/dev/null || die "script (util-linux) not found on PATH"
 socat=${SOCAT:-$(command -v socat || true)}
 if [ -z "$socat" ]; then
   socat=$(nix build --no-link --print-out-paths --no-write-lock-file \
@@ -46,7 +48,9 @@ fi
 
 work=
 marker=
+other=
 cleanup() {
+  if [ -n "$other" ]; then kill "$other" 2>/dev/null || true; fi
   if [ -n "$marker" ]; then rm -f -- "$marker"; fi
   if [ -z "$work" ]; then return; fi
   if [ "${KEEP:-0}" = 1 ]; then
@@ -58,6 +62,16 @@ cleanup() {
 trap cleanup EXIT
 work=$(mktemp -d "$HOME/.cache/ai-sandbox-smoke.XXXXXX")
 marker=$(mktemp /tmp/ai-sandbox-smoke-marker.XXXXXX)
+
+# Another terminal of this account, with nothing in it. It opens from here.
+script -qfc "tty >'$work/tty'; sleep 600" /dev/null </dev/null >/dev/null 2>&1 &
+other=$!
+for _ in $(seq 50); do
+  [ -s "$work/tty" ] && break
+  sleep 0.1
+done
+foreign=$(cat "$work/tty")
+: <"$foreign" || die "the terminal made for the test does not open"
 
 # Same TMPDIR shape as the alias: ${TMPDIR:-/run/user/$UID}/pi/tmp, private.
 TMPDIR=${TMPDIR:-/run/user/$UID}/pi/tmp
@@ -80,6 +94,7 @@ git -C "$proj" config include.path ../.gitconfig-local
 cat >"$proj/probe.sh" <<'PROBE'
 socat=$1
 marker=$2
+foreign=$3
 u=$(id -u)
 r() { printf '%s=%s\n' "$1" "$2"; }
 export XDG_CACHE_HOME="$TMPDIR/nixcache"
@@ -93,6 +108,9 @@ for s in /run/user/$u/bus /run/user/$u/wayland-0 /run/user/$u/wayland-1 \
   if [ -S "$s" ]; then r "hidden:$s" VISIBLE; else r "hidden:$s" hidden; fi
 done
 if [ -e "$marker" ]; then r hosttmp VISIBLE; else r hosttmp hidden; fi
+if (: <"$foreign") 2>/dev/null; then r terminal:read OPENS; else r terminal:read hidden; fi
+if (: >>"$foreign") 2>/dev/null; then r terminal:write OPENS; else r terminal:write hidden; fi
+if script -qec true /dev/null </dev/null >/dev/null 2>&1; then r newterminal ok; else r newterminal FAIL; fi
 
 ok=0
 for _ in $(seq 20); do nix store info >/dev/null 2>&1 && ok=$((ok + 1)); done
@@ -146,7 +164,7 @@ run_mode() { # mode relax
   err=$work/err.$mode
   if ! (cd "$proj" && AI_SANDBOX_RELAX=$relax "$wrapper" --nono-alias pi_nono \
     --open-urls-profile "$profile" -- \
-    nono run --profile "$profile" --allow-cwd -- sh ./probe.sh "$socat" "$marker") \
+    nono run --profile "$profile" --allow-cwd -- sh ./probe.sh "$socat" "$marker" "$foreign") \
     >"$out" 2>"$err"; then
     check "$mode" "probe run" "failed" "exit 0" 1
     sed 's/^/    /' "$err" | tail -15
@@ -154,7 +172,7 @@ run_mode() { # mode relax
   fi
   while IFS='=' read -r key val; do
     case $key in
-      hidden:* | hosttmp)
+      hidden:* | hosttmp | terminal:*)
         want=hidden
         [ "$val" = hidden ] && ok=0 || ok=1
         ;;
@@ -166,7 +184,7 @@ run_mode() { # mode relax
         want=10/10
         [ "$val" = 10/10 ] && ok=0 || ok=1
         ;;
-      passwd | tmpdir | nvf | gitstatus | gitcommit)
+      passwd | newterminal | tmpdir | nvf | gitstatus | gitcommit)
         want=ok
         [ "$val" = ok ] && ok=0 || ok=1
         ;;

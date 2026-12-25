@@ -18,7 +18,7 @@ from them (`profiles/`, `shell/`, `sysctl/`, `services/`, `services-nono/`,
 - `homeModules.default`: Home Manager module, key `ai-sandbox#ai-sandbox`.
 - `nixosModules.default`: NixOS module, key `ai-sandbox#ai-sandbox-nixos`.
 - `packages.<system>.ai-sandbox-run`: the isolation wrapper (bubblewrap around nono).
-- `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`,
+- `checks.<system>`: `formatting`, `leaks`, `readme-options`, `readme-sections`, `ai-sandbox-run`, `terminal-nono`,
   `shellcheck`, `actionlint`, `run-portable`, `install-sh`, `readme-deps`, `doc-refs`,
   `boundary`, `nixos-output`, `render-profiles`, `render-aliases`, `render-units`, `render-sysctl`, `render-install`, `variant-sh`, `extends-shape`, `packs-pins`, `packs-activation`, `vendored-packs`, `claude-why`, `opencode-why`, `phantom-env`, `phantom-swap`, `nono-services`, `existing-flake-example`;
   the module checks (`checks/module`) `fixtures`, `isolation`, `profiles`, `aliases`,
@@ -479,8 +479,8 @@ the Home Manager module's.
 | `harnesses.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
 | `harnesses.<name>.unixSocketSubtreeBind` | `[ ]` | Extra connect+bind socket subtrees under unix mediation. |
 | `isolation.bwrap` | `null` | The bwrap the isolation runs: an absolute path or a package providing `bin/bwrap`; `null` is the store's bubblewrap. For a host where that bwrap fails and another works with the same arguments. |
-| `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, sockets, other processes and the host `/tmp`; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
-| `isolation.layers` | all seven | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`); `AI_SANDBOX_RELAX` turns them off for one run. |
+| `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, sockets, other processes, the host `/tmp` and every terminal but the agent's own; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
+| `isolation.layers` | all eight | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`, `terminal`); `AI_SANDBOX_RELAX` turns them off for one run. |
 | `nono.enable` | `true` | Run the generated aliases and `render.command` through nono. `false`, which needs `isolation.enable = false` too, runs every harness without any sandbox (the private `TMPDIR` and `preStart` stay); profiles, services and packages are unchanged. Nix only. |
 | `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. Prefer the `credentials` option to `--credential`; V14 and V16 check `--credential` and `--allow-domain` here. |
 | `packDefaults.<name>.allow` | `[ ]` | Read+write paths of every profile of the pack `<name>`. |
@@ -798,7 +798,13 @@ into layers, all on by default, and its name is also its relax token:
   `nonoArgs` overrides);
 - `git`: `.git/hooks`, `config`, `config.worktree` and an in-project
   `core.hooksPath` read-only;
-- `userns`: no nested user namespaces.
+- `userns`: no nested user namespaces;
+- `terminal`: the agent has its own terminal and those it makes, and no other of
+  yours. Without this layer it can open every terminal of your account, read what
+  you type there (a password for `sudo`) and write on it. A service has none.
+
+Consumer note: `terminal` came later than the other layers. An
+`isolation.layers` list of your own does not have it until you add it.
 
 Three ways to switch it off:
 
@@ -977,6 +983,19 @@ the pack grants already.
   linked worktree) gets no binds from the `git` layer, and that layer leaves
   the project's own `.git/worktrees/` writable; list the repository in
   `gitDirs` to hold them.
+- The `_nono` twins, `AI_SANDBOX_RELAX=terminal` and an `isolation.layers` list
+  without `terminal` leave every terminal of your account open to the agent: do
+  not type a secret in any of them while such a session runs. No other token gives
+  terminals back, but the sockets of tmux and Zellij are behind `tmp` and
+  `session`: with these relaxed an agent can ask them for your other panes.
+- With the `terminal` layer the agent still has the terminal you started it in.
+  nono puts one of its own in between, unless you redirect stdin, stdout or
+  stderr (`claude -p ... | jq`): then the agent reads that terminal directly, so
+  do not type a secret there before it ends. With `pid` relaxed as well, a
+  process it leaves behind can read on after its end.
+- The agent sees the devices that exist when it starts, never a serial port
+  (`/dev/ttyUSB0`), even if its profile grants one: `AI_SANDBOX_RELAX=terminal`
+  for that run.
 - What a session commits to a `gitDirs` repository lands in its work tree when
   you check it out (for a bare repository of your config files: your shell
   start-up files); review it first.
