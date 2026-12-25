@@ -741,7 +741,7 @@ in
             profileName = "other";
             setVars = {PATH = "/x";};
           })
-        == ["ai-sandbox (other): V1: setVars.PATH is reserved by nono 0.80.0"]))
+        == ["ai-sandbox (other): V1: setVars.PATH is reserved by nono"]))
       (expect "validator: errors of several rules are ordered by rule number" [
           "V1: setVars.PATH"
           "V3: customCredentials.a.upstream"
@@ -1306,7 +1306,7 @@ in
       # sandbox reads the real token from the token endpoint.
       (row "V13 rejects a provider that no route uses, and says what would leak"
         (textsOf (valid // {credentialRoutes = {};})
-          == ["V13: credentialProviders.provider-1 has no credentialRoutes entry: nono would not capture its tokens and the sandbox would receive the real ones"]))
+          == ["V13: credentialProviders.provider-1 has no credentialRoutes entry: nono 0.80.0 would not capture its tokens, and the sandbox would get the real ones; 0.84.0 captures them, but every API call fails"]))
       (accepts "V13 accepts a provider with one route or more, whatever the routes are called" [
         (valid // {credentialRoutes = {other-name = {provider = "provider-1";};};})
         (valid
@@ -1347,7 +1347,7 @@ in
           })
         ["pack" "spec" "variant"]))
 
-      # V14: nono keeps its routes and its secrets in maps with one key per name, and a
+      # V14: nono 0.80.0 keeps its routes and its secrets in maps with one key per name, and a
       # credential route has the name `r`, or `r_0`, `r_1`, ... for several apiHosts.
       (accepts "V14 accepts credential names of letters, digits, _ and -" [(credNamed "ok_Name-1")])
     ]
@@ -1392,7 +1392,7 @@ in
       (row "V14 rejects a route that shares its nono name with a credential, active or not, or with an active built-in service"
         (lib.all (c:
           textsOf c.state
-          == ["V14: credentialRoutes.${c.route} has the nono route name `${c.name}`, which is a credential's too: nono would send the secret of that credential to the provider's host"]) [
+          == ["V14: credentialRoutes.${c.route} has the nono route name `${c.name}`, which is a credential's too: nono 0.80.0 would send the secret of that credential to the provider's host, and 0.84.0 refuses to start"]) [
           {
             state = withCreds ["api"] ["api"] (single {api = "one";});
             route = "api";
@@ -1443,7 +1443,7 @@ in
             r = "three";
             r_1 = "one";
           })
-          == map (route: "V14: credentialRoutes.${route} has the nono route name `r_1`, which is another route's too: nono would send the token of one provider to the host of the other") ["r" "r_1"]))
+          == map (route: "V14: credentialRoutes.${route} has the nono route name `r_1`, which is another route's too: nono 0.80.0 would send the token of one provider to the host of the other, and 0.84.0 refuses to start") ["r" "r_1"]))
       # nono names the address of each entry <NAME>_BASE_URL, in upper case.
       (row "V14 rejects names that differ only in case, among credentials, among routes and between the two"
         (lib.all (c:
@@ -1532,7 +1532,7 @@ in
       # V16: nono captures a token on the HTTPS way only, and gives every API host and every
       # upstream an address that is another way.
       (let
-        shared = "is the origin of a token endpoint too: nono 0.80.0 captures tokens only on the HTTPS way, not through <NAME>_BASE_URL, so the sandbox could get the real token; an API and a token endpoint on one origin are not supported for now";
+        shared = "is the origin of a token endpoint too: ${gap}; an API and a token endpoint on one origin are not supported for now";
         # `token` is the second endpoint of a second provider, `api` the second API host of
         # the first, `upstream` the one of an inactive credential.
         state = {
@@ -1622,7 +1622,7 @@ in
             inherit credentials;
             customCredentials = lib.genAttrs custom (_: baseCred // {activate = false;});
           };
-        error = name: "V16: credentials activates nono's built-in service `${name}`, whose origin is the one of a token endpoint too: nono 0.80.0 captures tokens only on the HTTPS way, not through <NAME>_BASE_URL, so the sandbox could get the real token; an API and a token endpoint on one origin are not supported for now";
+        error = name: "V16: credentials activates nono's built-in service `${name}`, whose origin is the one of a token endpoint too: ${gap}; an API and a token endpoint on one origin are not supported for now";
       in
         row "V16 rejects a token endpoint on the origin of an active built-in service that no custom credential replaces"
         (textsOf (state "https://GitLab.com:443" ["github" "gitlab"] [])

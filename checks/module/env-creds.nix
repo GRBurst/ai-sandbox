@@ -586,9 +586,9 @@ in
       message = "env-creds: at defaults no harness, service or variant profile carries the new env or credential keys";
     }
     {
-      # The nono 0.81.0 key response_body is emitted nowhere.
+      # response_body, which is no profile key of nono, is emitted nowhere.
       condition = lib.all (f: !(lib.hasInfix "response_body" f.text)) (lib.attrValues (lib.filterAttrs (k: _: lib.hasPrefix "nono/profiles/" k) aiNoNvf.config.xdg.configFile));
-      message = "env-creds: no emitted profile carries the nono 0.81.0 key response_body";
+      message = "env-creds: no emitted profile carries the key response_body";
     }
     {
       # The profiles stay builtins.toJSON literals: every entry carries a
@@ -814,7 +814,7 @@ in
       message = "env-creds: a route whose provider is no key of credentialProviders fails with exactly one V12 assertion";
     }
     {
-      # A provider without a route: nono would not capture its tokens.
+      # A provider without a route: nono 0.80.0 would not capture its tokens.
       condition = aiFailsWith "ai-sandbox (pi-claude): V13: credentialProviders.p " {
         programs.aiSandbox.harnesses.pi.credentialProviders.p = provider;
       };

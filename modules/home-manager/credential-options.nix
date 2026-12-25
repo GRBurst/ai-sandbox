@@ -99,7 +99,7 @@
       extraConfig = lib.mkOption {
         type = attrsOf anything;
         default = {};
-        description = "Pass-through for the niche nono 0.80.0 keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list, `response_body`, or an `endpoint_policy` next to `endpointRules` fails an assertion. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`.";
+        description = "Pass-through for the niche nono keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list, `response_body`, or an `endpoint_policy` next to `endpointRules` fails an assertion. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`. Give that AWS key no right to an action whose response holds credentials (STS, ECR, new access keys in IAM): the sandbox gets that response, and a path rule cannot tell the actions of such a service apart. nono sends the values of `auth.extra_params` as they are written, so put no secret there.";
       };
     };
   };
@@ -109,7 +109,7 @@
     options = {
       path = lib.mkOption {
         type = str;
-        description = "The dotted path of the field inside the JSON token response. It cannot run through a JSON array: nono 0.80.0 neither replaces nor refuses such a field, so the real token reaches the sandbox.";
+        description = "The dotted path of the field inside the JSON token response. It cannot run through a JSON array: nono replaces no field there, listed or not, so the real token reaches the sandbox. For an `access_token`, `refresh_token` or `id_token` there nono 0.84.0 refuses the response, 0.80.0 only if the field is not listed.";
       };
       kind = lib.mkOption {
         type = enum ["opaque" "jwt"];
@@ -137,7 +137,7 @@
       };
       responseFields = lib.mkOption {
         type = lib.types.listOf responseFieldType;
-        description = "Every field of the token response that carries a token; non-empty. nono hands the sandbox a phantom token for a listed field only: an unlisted one reaches the sandbox as the real token (nono refuses the response only for an unlisted `access_token`, `refresh_token` or `id_token`).";
+        description = "Every field of the token response that carries a token; non-empty. nono hands the sandbox a phantom token for a listed field only: an unlisted one reaches the sandbox as the real token (nono refuses the response only for an unlisted `access_token`, `refresh_token` or `id_token`). The same holds for a form-urlencoded response, which nono 0.80.0 refuses altogether.";
       };
       requestBody = lib.mkOption {
         type = nullOr (enum ["auto" "json" "form"]);
@@ -158,7 +158,7 @@
       type = lib.mkOption {
         type = enum ["oauth_capture"];
         default = "oauth_capture";
-        description = "The provider type; the only one nono 0.80.0 knows.";
+        description = "The provider type; the only one nono 0.80.0 and 0.84.0 know.";
       };
       tokenEndpoints = lib.mkOption {
         type = lib.types.listOf tokenEndpointType;
@@ -181,7 +181,7 @@
       extraConfig = lib.mkOption {
         type = attrsOf anything;
         default = {};
-        description = "Pass-through for the niche nono 0.80.0 keys (`credential_store`, `helpers`).";
+        description = "Pass-through for the niche nono keys (`credential_store`, `helpers`).";
       };
     };
   };
@@ -211,12 +211,12 @@
       envVar = lib.mkOption {
         type = nullOr str;
         default = null;
-        description = "No effect in nono 0.80.0, which sets no variable for a route's phantom token: the client gets that token from the token endpoint. The variable of the route's address is `baseUrlEnvVar`.";
+        description = "No effect: nono 0.80.0 and 0.84.0 set no variable for a route's phantom token; the client gets that token from the token endpoint. The variable of the route's address is `baseUrlEnvVar`.";
       };
       baseUrlEnvVar = lib.mkOption {
         type = nullOr str;
         default = null;
-        description = "The environment variable naming the proxy's base URL on the route. nono captures and swaps no phantom token there. It also answers 407 to a request without its own proxy login, and ordinary clients send that to this address only when some upstream or API host of the profile is on loopback. So let OAuth clients use the real `https://` address. Do not take the `<NAME>_BASE_URL` of another entry: that is one variable for two addresses, and only one arrives.";
+        description = "The environment variable naming the proxy's base URL on the route. nono captures and swaps no phantom token there. It also answers 407 to a request without its own proxy login, and ordinary clients send that to this address only when some upstream or API host of the profile (in nono 0.84.0 also a token endpoint) is on loopback. So let OAuth clients use the real `https://` address. Do not take the `<NAME>_BASE_URL` of another entry: that is one variable for two addresses, and only one arrives.";
       };
       upgrades = lib.mkOption {
         type = lib.types.listOf upgradeRuleType;
@@ -226,7 +226,7 @@
       extraConfig = lib.mkOption {
         type = attrsOf anything;
         default = {};
-        description = "Pass-through for the niche nono 0.80.0 key `endpoint_policy`.";
+        description = "Pass-through for the niche nono key `endpoint_policy`.";
       };
     };
   };
@@ -302,12 +302,12 @@
     credentialProviders = lib.mkOption {
       type = attrsOf credentialProviderType;
       default = {};
-      description = "Top-level `credential_providers`: the OAuth phantom-token capture providers. Each needs a `credentialRoutes` entry: without one nono does not capture its tokens.";
+      description = "Top-level `credential_providers`: the OAuth phantom-token capture providers. Each needs a `credentialRoutes` entry: without one nono 0.80.0 does not capture its tokens, and with 0.84.0 every API call fails.";
     };
     credentialRoutes = lib.mkOption {
       type = attrsOf credentialRouteType;
       default = {};
-      description = "Top-level `credential_routes`: the routes binding a provider to a sandbox route, keyed by route name. No name of a credential, custom or built-in, may be a route's too: nono would send its secret to the provider's host.";
+      description = "Top-level `credential_routes`: the routes binding a provider to a sandbox route, keyed by route name. No name of a credential, custom or built-in, may be a route's too: nono 0.80.0 would send its secret to the provider's host, and 0.84.0 refuses to start.";
     };
   };
 
@@ -359,7 +359,7 @@
     credentialProviders = lib.mkOption {
       type = attrsOf (nullOr credentialProviderType);
       default = {};
-      description = "Top-level `credential_providers`: a `null` entry deletes an inherited provider, any other replaces it whole. Each provider needs a `credentialRoutes` entry: without one nono does not capture its tokens.";
+      description = "Top-level `credential_providers`: a `null` entry deletes an inherited provider, any other replaces it whole. Each provider needs a `credentialRoutes` entry: without one nono 0.80.0 does not capture its tokens, and with 0.84.0 every API call fails.";
     };
     credentialRoutes = lib.mkOption {
       type = attrsOf (nullOr credentialRouteType);

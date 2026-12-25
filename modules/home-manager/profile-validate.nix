@@ -10,7 +10,7 @@
   # A full-string match, the way nono matches its own grammar.
   matches = re: s: builtins.match re s != null;
 
-  # V11, V12 and V14: the name grammar nono 0.80.0 enforces on providers and routes. On
+  # V11, V12 and V14: the name grammar nono enforces on providers and routes. On
   # credentials it enforces none, but strips the slashes around a name, so that `/api`
   # and `api` are one.
   nameOk = s: matches "[A-Za-z0-9_-]+" s;
@@ -224,7 +224,7 @@ in {
         ])
       (lib.attrNames ec));
       depth =
-        map (path: err 10 (at ++ ["extraConfig"] ++ path) "is the nono 0.81.0 key response_body")
+        map (path: err 10 (at ++ ["extraConfig"] ++ path) "is no profile key of nono")
         (responseBodyPaths ec);
     in
       pair ++ top ++ depth;
@@ -232,7 +232,7 @@ in {
     # V1: reserved setVars keys, case-sensitively.
     setVarErrs = lib.concatLists (map (name:
       lib.optionals (name == "PATH" || lib.hasPrefix "NONO_" name) [
-        (err 1 ["setVars" name] "is reserved by nono 0.80.0")
+        (err 1 ["setVars" name] "is reserved by nono")
       ])
     (lib.attrNames setVars));
 
@@ -320,8 +320,8 @@ in {
     # every upstream an address of its own, on which it captures no token.
     tokenOrigins = map (lib.take 2) endpointKeys;
     onTokenOrigin = s: lib.elem (originOf s) tokenOrigins;
-    captureGap = "nono 0.80.0 captures tokens only on the HTTPS way, not through <NAME>_BASE_URL, so the sandbox could get the real token; an API and a token endpoint on one origin are not supported for now";
-    flagGap = "nono 0.80.0 and 0.84.0 capture tokens only on the HTTPS way, not through an address of its own such as <NAME>_BASE_URL, so the sandbox could get the real token";
+    httpsOnly = "nono 0.80.0 and 0.84.0 capture tokens only on the HTTPS way, not through an address of its own such as <NAME>_BASE_URL, so the sandbox could get the real token";
+    captureGap = "${httpsOnly}; an API and a token endpoint on one origin are not supported for now";
     tokenOriginErrs = path: s:
       lib.optionals (onTokenOrigin s) [
         (err 16 path "is the origin of a token endpoint too: ${captureGap}")
@@ -340,14 +340,14 @@ in {
         err 16 ["credentials"] "activates nono's built-in service `${name}`, whose origin is the one of a token endpoint too: ${captureGap}")
       (onTokenService active)
       ++ map (name:
-        err 16 ["nonoArgs"] "activates, with `--credential ${name}`, nono's built-in service of that name, whose origin is the one of a token endpoint too: ${flagGap}; an API and a token endpoint on one origin are not supported for now, so drop the flag")
+        err 16 ["nonoArgs"] "activates, with `--credential ${name}`, nono's built-in service of that name, whose origin is the one of a token endpoint too: ${captureGap}, so drop the flag")
       (onTokenService flagCredentials);
 
     # V16: the addresses nono makes for `--allow-domain`. Its path rule limits what an
     # ordinary client reaches there, which is no boundary (README), so the path is not judged.
     allowDomainErrs =
       map (host:
-        err 16 ["nonoArgs"] "has `--allow-domain` with a path on `${host}`, the origin of a token endpoint too: ${flagGap}; allow the host without a path, by `allowDomain` or by the flag, which gives up the path limit")
+        err 16 ["nonoArgs"] "has `--allow-domain` with a path on `${host}`, the origin of a token endpoint too: ${httpsOnly}; allow the host without a path, by `allowDomain` or by the flag, which gives up the path limit")
       (lib.filter (host: host != null && onTokenOrigin "https://${host}")
         (lib.unique (map allowDomainHost (flagValues "--allow-domain" nonoArgs))));
 
@@ -433,10 +433,11 @@ in {
       ]
       # V10.
       ++ extraConfigErrs "credentialProvider" at (prov.extraConfig or {}) false
-      # V13: nono 0.80.0 starts its proxy for a route, not for a provider. Without the
-      # proxy nothing captures the token response.
+      # V13: nono 0.80.0 starts its proxy for a route, not for a provider, and without the
+      # proxy nothing captures the token response. nono 0.84.0 captures it, but has no route
+      # that puts the token into an API call.
       ++ lib.optionals (!(lib.elem p routedProviders)) [
-        (err 13 at "has no credentialRoutes entry: nono would not capture its tokens and the sandbox would receive the real ones")
+        (err 13 at "has no credentialRoutes entry: nono 0.80.0 would not capture its tokens, and the sandbox would get the real ones; 0.84.0 captures them, but every API call fails")
       ];
 
     # V12 and V14: the route grammar and its names in nono. An unknown provider suppresses
@@ -468,17 +469,18 @@ in {
       ups)
       # V10.
       ++ extraConfigErrs "credentialRoute" at (rt.extraConfig or {}) false
-      # V14: nono keeps its routes and its secrets in maps with one entry per name; a
-      # later route takes the place of an earlier one, and inherits its secret.
+      # V14: nono 0.80.0 keeps its routes and its secrets in maps with one entry per name; a
+      # later route takes the place of an earlier one, and inherits its secret. nono 0.84.0
+      # refuses to start.
       ++ lib.concatMap (name:
         lib.optionals (lib.elem name optionNames) [
-          (err 14 at "has the nono route name `${name}`, which is a credential's too: nono would send the secret of that credential to the provider's host")
+          (err 14 at "has the nono route name `${name}`, which is a credential's too: nono 0.80.0 would send the secret of that credential to the provider's host, and 0.84.0 refuses to start")
         ]
         ++ lib.optionals (byFlag name) [
           (err 14 at "has the nono route name `${name}`, which `--credential ${name}` in nonoArgs activates as a credential too: nono 0.80.0 would send the secret of that credential to the provider's host, and 0.84.0 refuses to start; rename the route or drop the flag")
         ]
         ++ lib.optionals (lib.count (other: other == name) nonoRoutes > 1) [
-          (err 14 at "has the nono route name `${name}`, which is another route's too: nono would send the token of one provider to the host of the other")
+          (err 14 at "has the nono route name `${name}`, which is another route's too: nono 0.80.0 would send the token of one provider to the host of the other, and 0.84.0 refuses to start")
         ]
         ++ baseUrlErrs at name)
       (nonoRoutesOf rt r);

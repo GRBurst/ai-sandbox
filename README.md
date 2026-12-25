@@ -440,10 +440,10 @@ the Home Manager module's.
 | `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.requestNonceFields` | `[ ]` | The fields of the token request (e.g. `refresh_token`) in which nono replaces a phantom token by the real one before it forwards the request; every other field is forwarded as it is. |
 | `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.format` | `null` | Template containing `{}`; needs `kind = "opaque"` (V11). |
 | `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.kind` | `"opaque"` | Whether the field is an opaque string or a JWT (`jwt`). |
-| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path` | — | The field's dotted path inside the JSON token response; non-empty, and the list itself non-empty (V11). List **every** field that carries a token: an unlisted one reaches the sandbox as the real token (nono refuses the response only for an unlisted `access_token`, `refresh_token` or `id_token`). A path cannot run through a JSON array: nono 0.80.0 neither replaces nor refuses such a field, so the real token passes. |
-| `harnesses.<name>.credentialProviders.<name>.type`, `packDefaults.<name>.credentialProviders.<name>.type`, `profileDefaults.credentialProviders.<name>.type`, `services.<name>.profile.credentialProviders.<name>.type`, `variants.<name>.credentialProviders.<name>.type` | `"oauth_capture"` | The provider type; the only one nono 0.80.0 knows. |
-| `harnesses.<name>.credentialRoutes.<name>.baseUrlEnvVar`, `packDefaults.<name>.credentialRoutes.<name>.baseUrlEnvVar`, `profileDefaults.credentialRoutes.<name>.baseUrlEnvVar`, `services.<name>.profile.credentialRoutes.<name>.baseUrlEnvVar`, `variants.<name>.credentialRoutes.<name>.baseUrlEnvVar` | `null` | The environment variable naming the proxy's base URL on the route. nono captures and swaps no phantom token there. It also answers 407 to a request without its own proxy login, and ordinary clients send that to this address only when some upstream or API host of the profile is on loopback. So let OAuth clients use the real `https://` address. Do not take the `<NAME>_BASE_URL` of another entry: that is one variable for two addresses, and only one arrives. |
-| `harnesses.<name>.credentialRoutes.<name>.envVar`, `packDefaults.<name>.credentialRoutes.<name>.envVar`, `profileDefaults.credentialRoutes.<name>.envVar`, `services.<name>.profile.credentialRoutes.<name>.envVar`, `variants.<name>.credentialRoutes.<name>.envVar` | `null` | No effect in nono 0.80.0, which sets no variable for a route's phantom token: the client gets that token from the token endpoint. The variable of the route's address is `baseUrlEnvVar`. |
+| `harnesses.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `packDefaults.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `profileDefaults.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `services.<name>.profile.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path`, `variants.<name>.credentialProviders.<name>.tokenEndpoints.*.responseFields.*.path` | — | The field's dotted path inside the JSON token response; non-empty, and the list itself non-empty (V11). List **every** field that carries a token: an unlisted one reaches the sandbox as the real token (nono refuses the response only for an unlisted `access_token`, `refresh_token` or `id_token`). The same holds for a form-urlencoded response, which nono 0.80.0 refuses altogether. A path cannot run through a JSON array: nono replaces no field there, listed or not, so the real token passes. For an `access_token`, `refresh_token` or `id_token` there nono 0.84.0 refuses the response, 0.80.0 only if the field is not listed. |
+| `harnesses.<name>.credentialProviders.<name>.type`, `packDefaults.<name>.credentialProviders.<name>.type`, `profileDefaults.credentialProviders.<name>.type`, `services.<name>.profile.credentialProviders.<name>.type`, `variants.<name>.credentialProviders.<name>.type` | `"oauth_capture"` | The provider type; the only one nono 0.80.0 and 0.84.0 know. |
+| `harnesses.<name>.credentialRoutes.<name>.baseUrlEnvVar`, `packDefaults.<name>.credentialRoutes.<name>.baseUrlEnvVar`, `profileDefaults.credentialRoutes.<name>.baseUrlEnvVar`, `services.<name>.profile.credentialRoutes.<name>.baseUrlEnvVar`, `variants.<name>.credentialRoutes.<name>.baseUrlEnvVar` | `null` | The environment variable naming the proxy's base URL on the route. nono captures and swaps no phantom token there. It also answers 407 to a request without its own proxy login, and ordinary clients send that to this address only when some upstream or API host of the profile (in nono 0.84.0 also a token endpoint) is on loopback. So let OAuth clients use the real `https://` address. Do not take the `<NAME>_BASE_URL` of another entry: that is one variable for two addresses, and only one arrives. |
+| `harnesses.<name>.credentialRoutes.<name>.envVar`, `packDefaults.<name>.credentialRoutes.<name>.envVar`, `profileDefaults.credentialRoutes.<name>.envVar`, `services.<name>.profile.credentialRoutes.<name>.envVar`, `variants.<name>.credentialRoutes.<name>.envVar` | `null` | No effect: nono 0.80.0 and 0.84.0 set no variable for a route's phantom token; the client gets that token from the token endpoint. The variable of the route's address is `baseUrlEnvVar`. |
 | `harnesses.<name>.credentialRoutes.<name>.extraConfig`, `packDefaults.<name>.credentialRoutes.<name>.extraConfig`, `profileDefaults.credentialRoutes.<name>.extraConfig`, `services.<name>.profile.credentialRoutes.<name>.extraConfig`, `variants.<name>.credentialRoutes.<name>.extraConfig` | `{ }` | Pass-through for `endpoint_policy`; a managed key, a key outside that list or `response_body` fails V10. |
 | `harnesses.<name>.credentialRoutes.<name>.provider`, `packDefaults.<name>.credentialRoutes.<name>.provider`, `profileDefaults.credentialRoutes.<name>.provider`, `services.<name>.profile.credentialRoutes.<name>.provider`, `variants.<name>.credentialRoutes.<name>.provider` | — | The key of `credentialProviders` this route binds; an unknown key fails V12, a provider without a route fails V13. |
 | `harnesses.<name>.credentialRoutes.<name>.upgrades.*.origin`, `packDefaults.<name>.credentialRoutes.<name>.upgrades.*.origin`, `profileDefaults.credentialRoutes.<name>.upgrades.*.origin`, `services.<name>.profile.credentialRoutes.<name>.upgrades.*.origin`, `variants.<name>.credentialRoutes.<name>.upgrades.*.origin` | — | The origin a WebSocket may be opened to; one of the provider's `apiHosts` (V12). `upgrades` is an allowlist: the route lets no other WebSocket through, and none with `[ ]`. |
@@ -455,7 +455,7 @@ the Home Manager module's.
 | `harnesses.<name>.customCredentials.<name>.endpointRules.*.method`, `packDefaults.<name>.customCredentials.<name>.endpointRules.*.method`, `profileDefaults.customCredentials.<name>.endpointRules.*.method`, `services.<name>.profile.customCredentials.<name>.endpointRules.*.method`, `variants.<name>.customCredentials.<name>.endpointRules.*.method` | — | The HTTP method the rule allows (`*` is any). Rules limit the credential, **not the traffic**: over HTTPS, a request that matches none still reaches the upstream, without the credential. To refuse it, use `extraConfig.endpoint_policy` instead (V15; example below). |
 | `harnesses.<name>.customCredentials.<name>.endpointRules.*.path`, `packDefaults.<name>.customCredentials.<name>.endpointRules.*.path`, `profileDefaults.customCredentials.<name>.endpointRules.*.path`, `services.<name>.profile.customCredentials.<name>.endpointRules.*.path`, `variants.<name>.customCredentials.<name>.endpointRules.*.path` | — | The path the rule allows; `*` matches one segment, `**` any number. |
 | `harnesses.<name>.customCredentials.<name>.envVar`, `packDefaults.<name>.customCredentials.<name>.envVar`, `profileDefaults.customCredentials.<name>.envVar`, `services.<name>.profile.customCredentials.<name>.envVar`, `variants.<name>.customCredentials.<name>.envVar` | `null` | The phantom token's environment variable name; required for the `op://`, `bw://`, `apple-password://`, `keyring://`, `file://` and `cmd://` schemes (V7). With an `env://` source and no `envVar` the sandbox gets no variable at all; it may be the source's own name. |
-| `harnesses.<name>.customCredentials.<name>.extraConfig`, `packDefaults.<name>.customCredentials.<name>.extraConfig`, `profileDefaults.customCredentials.<name>.extraConfig`, `services.<name>.profile.customCredentials.<name>.extraConfig`, `variants.<name>.customCredentials.<name>.extraConfig` | `{ }` | Pass-through for the niche nono 0.80.0 keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list or `response_body` fails V10, an `endpoint_policy` next to `endpointRules` V15. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`. |
+| `harnesses.<name>.customCredentials.<name>.extraConfig`, `packDefaults.<name>.customCredentials.<name>.extraConfig`, `profileDefaults.customCredentials.<name>.extraConfig`, `services.<name>.profile.customCredentials.<name>.extraConfig`, `variants.<name>.customCredentials.<name>.extraConfig` | `{ }` | Pass-through for the niche nono keys (`auth`, `aws_auth`, `spiffe`, `endpoint_policy`, `rate_limit`, `proxy`, `tls_ca`, `tls_client_cert`, `tls_client_key`); a managed key, a key outside that list or `response_body` fails V10, an `endpoint_policy` next to `endpointRules` V15. With `aws_auth`, nono signs with its own AWS keys, whose variables are denied to the sandbox; a client that insists on keys gets dummies through `setVars`. Give that AWS key no right to actions whose response holds credentials (see below). nono sends the values of `auth.extra_params` as they are written, so put no secret there. |
 | `harnesses.<name>.customCredentials.<name>.injectHeader`, `packDefaults.<name>.customCredentials.<name>.injectHeader`, `profileDefaults.customCredentials.<name>.injectHeader`, `services.<name>.profile.customCredentials.<name>.injectHeader`, `variants.<name>.customCredentials.<name>.injectHeader` | `null` | The header the token is injected into; only with `injectMode = "header"` (V9). |
 | `harnesses.<name>.customCredentials.<name>.injectMode`, `packDefaults.<name>.customCredentials.<name>.injectMode`, `profileDefaults.customCredentials.<name>.injectMode`, `services.<name>.profile.customCredentials.<name>.injectMode`, `variants.<name>.customCredentials.<name>.injectMode` | `"header"` | How nono injects the token: `header`, `url_path`, `query_param` or `basic_auth`. |
 | `harnesses.<name>.customCredentials.<name>.pathPattern`, `packDefaults.<name>.customCredentials.<name>.pathPattern`, `profileDefaults.customCredentials.<name>.pathPattern`, `services.<name>.profile.customCredentials.<name>.pathPattern`, `variants.<name>.customCredentials.<name>.pathPattern` | `null` | Path pattern containing `{}`; required with `injectMode = "url_path"` (V9). |
@@ -597,11 +597,16 @@ in one pass, the highest layer winning:
   AWS keys. A client that refuses to start without keys gets dummies, because `setVars` wins
   over `denyVars`:
   `setVars = {AWS_ACCESS_KEY_ID = "dummy"; AWS_SECRET_ACCESS_KEY = "dummy";}`.
+- **With `extraConfig.aws_auth`, give the AWS key no right to an action whose response holds
+  credentials**: `AssumeRole` and `GetSessionToken` of STS, `GetAuthorizationToken` of ECR,
+  `CreateAccessKey` of IAM and the like. nono hides its own key, not the response, so the
+  sandbox gets credentials that work. A path rule does not help: these services take every
+  action as a request to `/`. No rule of this module checks it.
 - Not covered, so deny them yourself: the variables of credentials that only the extended
   profile declares, and secrets that nono itself does not need, such as
-  `AWS_BEARER_TOKEN_BEDROCK`, or `BW_CLIENTSECRET` and `BW_PASSWORD`, which open the same
-  vault. Files (the AWS configuration, a vault) are a matter of the path grants, not of
-  variables.
+  `AWS_BEARER_TOKEN_BEDROCK`, `NONO_CONNECT_TOKEN` (the login of nono's own console), or
+  `BW_CLIENTSECRET` and `BW_PASSWORD`, which open the same vault. Files (the AWS
+  configuration, a vault) are a matter of the path grants, not of variables.
 - `allowVars = [ ]` means no allowlist: every variable not denied passes (the
   module emits no `allow_vars` for `[ ]`).
 - Egress: with no `allowDomain` entry anywhere (`null` or `[ ]`) every host is
@@ -612,13 +617,13 @@ in one pass, the highest layer winning:
   provider's hosts and the upstreams of active credentials stay reachable. Add
   `allowDomain = [ "*" ]` to keep egress open.
 - `allowDomain` takes host names only: nono reads each entry as one, so a URL there matches
-  no host and is no path rule. Rules on method and path (L7) can still reach
-  nono through an extended profile, or an `--allow-domain https://<host>/<path>` flag
-  in `nonoArgs`. Do not put one on the origin of a token endpoint (V16 refuses the flag, but
-  does not see the extended profile), nor on a provider's `apiHosts`: nono 0.80.0 then sends a
-  request that matches the rule with the phantom token unswapped (authentication
-  fails), and lets one that does not match through with the real token. Restrict such
-  a host on the route instead (this does not cover the token endpoint):
+  no host and is no path rule. Rules on method and path (L7) can still reach nono through
+  an extended profile, or an `--allow-domain https://<host>/<path>` flag in `nonoArgs`. Do
+  not put one on the origin of a token endpoint (V16 refuses the flag, but does not see the
+  extended profile), nor on a provider's `apiHosts`: nono (0.80.0 and 0.84.0) then sends a
+  request that matches the rule with the phantom token unswapped (authentication fails),
+  and lets one that does not match through with the real token. Restrict such a host on the
+  route instead (this does not cover the token endpoint):
 
   ```nix
   credentialRoutes.<name>.extraConfig.endpoint_policy = {
@@ -672,7 +677,7 @@ while `programs.aiSandbox.enable` is on:
   `query_param` needs `queryParamName`, `injectHeader` is set only with `header`,
   `pathReplacement` only with `url_path`.
 - V10: `extraConfig` carries only the keys its table row lists. A managed key (one
-  with an option of its own), any other key, and `response_body` (a nono 0.81.0 key)
+  with an option of its own), any other key, and `response_body` (no profile key of nono)
   at any depth fail; `tls_client_cert` and `tls_client_key` are set together.
 - V11: provider names match `[A-Za-z0-9_-]+`; `tokenEndpoints`, `apiHosts` and
   `responseFields` are non-empty; `apiHosts` and endpoint hosts are
@@ -687,31 +692,32 @@ while `programs.aiSandbox.enable` is on:
   `credentialProviders`; upgrade origins are the provider's `apiHosts`; upgrade
   paths start with `/`.
 - V13: every `credentialProviders` entry has a `credentialRoutes` entry in the same
-  profile. Without one nono does not capture the provider's tokens, and the sandbox
-  gets the real ones. A variant that deletes a route with `null` therefore deletes
-  its provider too, and a provider in `profileDefaults` needs its route there as well:
-  with the route on one harness only, every other profile fails.
-- V14: nono keeps credentials and routes under one set of names, and with a shared name it
-  sends the credential's secret to the provider's host. So no `credentialRoutes` name is
-  one of the resolved `credentials` (built-in services such as `github` included) or a key
-  of `customCredentials`, active or not. A route `r` whose provider has several `apiHosts`
-  counts as `r_0`, `r_1`, ..., which no other route may be called either.
-  `customCredentials` names match `[A-Za-z0-9_-]+`. Names that only the extended profile
-  declares are not checked. Names that differ only in case (`API` and `api`) are refused
-  as well, among credentials too: nono names the address of both `API_BASE_URL`.
-  A `baseUrlEnvVar` that repeats such a name is not refused: one variable then stands for
-  two addresses, and only one arrives. Names that a flag activates count too, see below.
+  profile. Without one nono 0.80.0 does not capture the provider's tokens, and the sandbox
+  gets the real ones; nono 0.84.0 captures them, but every API call fails. A variant that
+  deletes a route with `null` therefore deletes its provider too, and a provider in
+  `profileDefaults` needs its route there as well: with the route on one harness only,
+  every other profile fails.
+- V14: nono keeps credentials and routes under one set of names. With a shared name nono
+  0.80.0 sends the credential's secret to the provider's host, and 0.84.0 refuses to start.
+  So no `credentialRoutes` name is one of the resolved `credentials` (built-in services
+  such as `github` included) or a key of `customCredentials`, active or not. A route `r`
+  whose provider has several `apiHosts` counts as `r_0`, `r_1`, ..., which no other route
+  may be called either. `customCredentials` names match `[A-Za-z0-9_-]+`. Names that only
+  the extended profile declares are not checked. Names that differ only in case (`API` and
+  `api`) are refused as well, among credentials too: nono names the address of both
+  `API_BASE_URL`. A `baseUrlEnvVar` that repeats such a name is not refused: one variable
+  then stands for two addresses, and only one arrives. Names that a flag activates count
+  too, see below.
 - V15: `endpointRules` and `extraConfig.endpoint_policy` are not set together: nono would
   ignore the rules.
 - V16: no token endpoint, of any provider, has the origin (host and port) of an `apiHosts`
   entry, of a `customCredentials` `upstream`, active or not, or of one of nono's built-in
-  services that the resolved `credentials` activate (`anthropic`, `gemini`, `github`,
-  `gitlab`, `google-ai`, `openai`; a custom credential of that name takes its place). nono
-  0.80.0 captures tokens only on the HTTPS way, not through the `<NAME>_BASE_URL` address it
+  services that the resolved `credentials` activate (`anthropic`, `gemini`, `github`, `gitlab`,
+  `google-ai`, `openai`; a custom credential of that name takes its place). nono 0.80.0 and
+  0.84.0 capture tokens only on the HTTPS way, not through the `<NAME>_BASE_URL` address it
   gives every route, so the sandbox could get the real token. A provider whose API and token
-  endpoint share an origin is therefore not supported for now. Flags count too, see below.
-  Not checked: what only the extended profile activates or declares, and two names of one
-  server.
+  endpoint share an origin is therefore not supported for now. Flags count too, see below. Not
+  checked: what only the extended profile activates or declares, and two names of one server.
 
 V14 and V16 also read the flags of every alias that runs the profile, in `nonoArgs`,
 `variants.<name>.nonoArgs` and `gpu.args` (a service has none of them):
@@ -737,8 +743,9 @@ They do not see:
   of a service unit;
 - what only the extended profile activates or declares.
 
-There nono can send a credential's secret to a provider's host (the case of V14), or the
-sandbox can get the real token (the case of V16). So prefer the `credentials` option.
+There nono 0.80.0 can send a credential's secret to a provider's host (the case of V14; 0.84.0
+refuses to start), or the sandbox can get the real token (the case of V16). So prefer the
+`credentials` option.
 
 Consumer notes — four behaviour changes on upgrade:
 

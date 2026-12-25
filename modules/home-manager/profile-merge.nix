@@ -67,7 +67,7 @@
       if m != null
       then m
       else lib.optional (lib.hasPrefix "bw://" s) "BW_SESSION";
-    # What the default credential chain of nono 0.80.0 reads a secret from: the keys, and for
+    # What the default credential chain of nono (0.80.0 and 0.84.0) reads a secret from: the keys, and for
     # a container the token and the two URIs, each of which can be enough to fetch the keys.
     awsVars = ["AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "SECRET_ACCESS_KEY" "AWS_SESSION_TOKEN" "AWS_CONTAINER_AUTHORIZATION_TOKEN" "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI" "AWS_CONTAINER_CREDENTIALS_FULL_URI"];
   in
