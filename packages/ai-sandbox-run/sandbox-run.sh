@@ -227,6 +227,8 @@ follow() {
     fi
   done
 }
+# A defaults file may name a socket below /var/run, which is a link to /run almost everywhere.
+if [ /var/run -ef "$run" ]; then docker_sockets=("${docker_sockets[@]/#\/var\/run\//"$run/"}"); fi
 if on docker || on system; then
   engines=() # the names in /run that belong to `docker`
   for s in "${docker_sockets[@]}"; do

@@ -374,6 +374,27 @@ for bad in '{"layers": ["session"], "sockets": {"docker": []}}' \
   [ -z "$(find "$H" -mindepth 1 -print -quit)" ] || fail "$c: something was written for the defaults $bad"
 done
 
+# a runPaths entry that the wrapper would refuse at every start is refused here
+i=0
+for bad in /run/postgresql/ /var/run/postgresql /run /run/ run/x /run//x /run/./x /run/x/../y /run/x/.. /run/user /run/user/1000/bus ""; do
+  i=$((i + 1))
+  new_case "wrapper-run-paths-refused-$i"
+  printf '{"layers": ["session"], "runtimeRoot": "/run/user", "sockets": {"docker": []}, "runPaths": ["/run/ok", "%s"]}\n' "$bad" >"$work/$c.json"
+  ENVV=(AI_SANDBOX_DEFAULTS="$work/$c.json")
+  run_installer install
+  expect_rc 1
+  expect_err "$work/$c.json: runPaths: \"$bad\": want"
+  [ -z "$(find "$H" -mindepth 1 -print -quit)" ] || fail "$c: something was written for the entry '$bad'"
+done
+
+# a defaults file of 2.2.0 still installs, and its `sockets.system` list is not dropped in silence
+new_case wrapper-defaults-2.2.0
+printf '%s\n' '{"layers": ["session"], "runtimeRoot": "/run/user", "sockets": {"docker": [], "system": ["/srv/x.sock"]}}' >"$work/$c.json"
+ENVV=(AI_SANDBOX_DEFAULTS="$work/$c.json")
+run_installer install
+expect_rc 0
+expect_err "sockets.system has no effect any more"
+
 # ---- prefix and manifest safety -------------------------------------------------
 # PREFIX and XDG_DATA_HOME are absolute, of plain characters (socat EXEC splits
 # on blanks, commas, colons, quotes), without `.` or `..` segments; the

@@ -47,7 +47,8 @@ KNOWN["docker"] |= {
 KNOWN["session"] = {f"{RUN}/user/{UID}/{n}" for n in ("bus", "systemd/private")}
 
 # Inside: every socket below /run that can be seen, and every known one that answers; again
-# once the file `go` exists.
+# once the file `go` exists. nono denies the listing of /run, so with it only the known ones
+# are tried; the runs without nono would notice an unknown one.
 PROBE = r"""
 import json, os, stat, sys, time
 from socket import AF_UNIX, socket
@@ -176,11 +177,13 @@ _, after = session("", directories_again)
 nscd = {f"{r}/nscd/socket" for r in RUNS}  # lost with its directory; files and DNS go on
 check("directories made again: nothing hidden comes back", KNOWN[""] - nscd <= after.keys() <= KNOWN[""], sorted(after))
 
-# --- isolation.runPaths: a copy of the wrapper with these
-def wrapper_with(*paths):
+# --- isolation.runPaths: a copy of the wrapper with these, and with these sockets of `docker`
+def wrapper_with(*paths, docker=None):
     lines = Path(WRAPPER).read_text().splitlines()
-    [at] = [n for n, line in enumerate(lines) if line.startswith("run_paths=")]
-    lines[at] = f"run_paths=({shlex.join(paths)})"
+    for name, value in {"run_paths": paths, "docker_sockets": docker}.items():
+        [at] = [n for n, line in enumerate(lines) if line.startswith(f"{name}=")]
+        if value is not None:
+            lines[at] = f"{name}=({shlex.join(value)})"
     copy = Path(os.environ["TMPDIR"], "wrapper-with-paths")
     copy.write_text("\n".join(lines) + "\n")
     copy.chmod(0o755)
@@ -223,6 +226,13 @@ check("names: /run is not writable, a drive in it is", rc == 0 and (drive / "x")
 rc, out, err = shell('ls "$1/a b" "$1/log" "$1/initctl"', RUN, relax="system")
 check("relaxed: system: the other names are back", rc == 0, err)
 
+# --- an own defaults file that names a socket of `docker` below /var/run, the link to /run
+if not ROOT and VAR_RUN.is_symlink():
+    by_link = wrapper_with(docker=[f"{VAR_RUN}/docker.sock"])
+    for relax, want in (("system", 1), ("docker", 0)):
+        rc, _, err = shell('test -S "$1"', RUN / "docker.sock", relax=relax, wrapper=(by_link, "--"))
+        check(f"docker names /var/run/docker.sock, relaxed: {relax}", rc == want, f"{rc} {err}")
+
 # --- one of the names of `docker` that is a link to a socket elsewhere, as Docker Desktop makes one
 elsewhere = Path(f"{ROOT}/var/desktop/docker.sock")
 host.serve(str(elsewhere))
@@ -234,7 +244,8 @@ for name, want, relax, wrapper in (
     ("runPaths: visible", 0, "", wrapper_with(f"{RUN}/docker.sock")),
 ):
     rc, _, err = shell('test -S "$1"', RUN / "docker.sock", relax=relax, wrapper=(wrapper, "--"))
-    check(f"a link to a socket elsewhere, {name}", rc == want, f"{rc} {err}")
+    # 1 is the wrapper's own code too, which then says why
+    check(f"a link to a socket elsewhere, {name}", rc == want and "ai-sandbox-run: cannot" not in err, f"{rc} {err}")
 
 # --- a project and TMPDIR in a directory that does not come back
 project, tmpdir = RUN / "work/project", RUN / "agents/tmp"

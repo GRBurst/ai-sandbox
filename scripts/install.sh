@@ -560,6 +560,17 @@ check_defaults() {
     and (.sockets.docker | type == "array" and all(type == "string"))
     and (.runPaths // [] | type == "array" and all(type == "string"))' "$1" >/dev/null 2>&1 ||
     die "$1: not a wrapper defaults file (want {\"layers\": [string], \"runtimeRoot\": string, \"sockets\": {\"docker\": [string]}, \"runPaths\": [string]}; lists may be empty, runPaths missing)"
+  # The rule of the wrapper, which would refuse such an entry at every start.
+  local bad
+  bad=$(jq -r '(.runtimeRoot + "/") as $user | (.runtimeRoot | split("/")[:-1] | join("/") + "/") as $run
+    | .runPaths // [] | map(select((startswith($run) and . != $run and
+        (. + "/" | (contains("//") or contains("/./") or contains("/../") or startswith($user)) | not)) | not))
+    | map(tojson) | join(", ")' "$1") || die "$1: cannot read runPaths"
+  [ -z "$bad" ] ||
+    die "$1: runPaths: $bad: want absolute paths below /run, without '..' and a trailing '/', and not below /run/user"
+  if jq -e '.sockets.system // [] | length > 0' "$1" >/dev/null 2>&1; then
+    warn "$1: sockets.system has no effect any more: the 'system' layer hides every socket in /run, and none elsewhere"
+  fi
 }
 
 # The lines of stdin as shell words, blank-separated.
