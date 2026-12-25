@@ -420,7 +420,7 @@ the Home Manager module's.
 | `editor.readFile` | `[ ]` | Single files every profile may read while the editor grants are on (e.g. a theme mode file). |
 | `enable` | `false` | Run AI agents through the nono sandbox. |
 | `extraAliases` | `{ }` | Additional aliases; one overrides the generated alias of the same name (e.g. for extra `nono run` flags). |
-| `gpu.args` | `[ "--allow-gpu" ]` | Extra `nono run` flags of the GPU aliases only; `--allow-gpu` belongs here, not in `nonoArgs`. Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags. |
+| `gpu.args` | `[ "--allow-gpu" ]` | Extra `nono run` flags of the GPU aliases only; `--allow-gpu` belongs here, not in `nonoArgs`. Prefer the `credentials` option to `--credential`; V14 and V16 check `--credential` and `--allow-domain` here. |
 | `gpu.display` | `true` | Also grant what a windowed GPU application needs (X11 cookie, POSIX shared memory); `false` for headless compute. X11 has no client isolation. |
 | `gpu.enable` | `true` | Generate a GPU twin (`<profile>-gpu`) for each entry of `gpu.variants`, under its own alias; the default aliases stay without GPU. |
 | `gpu.variants` | `claude_gpu`, `opencode_gpu` | GPU alias name mapped to the harness it shadows; the twin extends the base's pack (or its ai-sandbox base), not the base profile. |
@@ -482,7 +482,7 @@ the Home Manager module's.
 | `isolation.enable` | `true` | The namespace isolation around nono (`ai-sandbox-run`): hides the runtime dir, sockets, other processes and the host `/tmp`; read-only git hooks and config. Adds an `<alias>_nono` twin of every alias but a variant with `gitDirs`. Needs `nono.enable`. |
 | `isolation.layers` | all seven | The isolation layers on by default (`session`, `docker`, `system`, `pid`, `tmp`, `git`, `userns`); `AI_SANDBOX_RELAX` turns them off for one run. |
 | `nono.enable` | `true` | Run the generated aliases and `render.command` through nono. `false`, which needs `isolation.enable = false` too, runs every harness without any sandbox (the private `TMPDIR` and `preStart` stay); profiles, services and packages are unchanged. Nix only. |
-| `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags. |
+| `nonoArgs` | `[ "--allow-cwd" ]` | Extra `nono run` flags of every generated alias; path grants belong in the profile, not here. Prefer the `credentials` option to `--credential`; V14 and V16 check `--credential` and `--allow-domain` here. |
 | `packDefaults.<name>.allow` | `[ ]` | Read+write paths of every profile of the pack `<name>`. |
 | `packDefaults.<name>.allowFile` | `[ ]` | Read+write single files of every profile of the pack. |
 | `packDefaults.<name>.deny` | `[ ]` | Paths denied on top of `profileDefaults.deny`. |
@@ -539,7 +539,7 @@ the Home Manager module's.
 | `variants.<name>.deny` | `[ ]` | Paths denied on top of `profileDefaults.deny`. |
 | `variants.<name>.gitDirs` | `[ ]` | Git dirs besides the project's `.git` this variant writes to (a bare repository): the isolation holds their hooks, config and `info/` read-only. Grants nothing; needs the isolation's `git` layer; no `<alias>_nono` twin. See [Extra git directories](#extra-git-directories). |
 | `variants.<name>.harness` | — | The harness (key of `harnesses`) this variant is layered on. |
-| `variants.<name>.nonoArgs` | `[ ]` | Extra `nono run` flags of this variant's alias only. Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags. |
+| `variants.<name>.nonoArgs` | `[ ]` | Extra `nono run` flags of this variant's alias only. Prefer the `credentials` option to `--credential`; V14 and V16 check `--credential` and `--allow-domain` here. |
 | `variants.<name>.read` | `[ ]` | Read-only paths. |
 | `variants.<name>.readFile` | `[ ]` | Read-only single files. |
 | `variants.<name>.setVars` | `{ }` | Environment variables set inside the sandbox (nono expands `$XDG_*` and `$HOME`); a `null` value deletes an inherited key. |
@@ -611,10 +611,11 @@ in one pass, the highest layer winning:
 - A `credentialRoutes` entry turns the allowlist on: without `allowDomain`, only the
   provider's hosts and the upstreams of active credentials stay reachable. Add
   `allowDomain = [ "*" ]` to keep egress open.
-- `allowDomain` takes host names only. Rules on method and path (L7) can still reach
+- `allowDomain` takes host names only: nono reads each entry as one, so a URL there matches
+  no host and is no path rule. Rules on method and path (L7) can still reach
   nono through an extended profile, or an `--allow-domain https://<host>/<path>` flag
-  in `nonoArgs`. Do not put one on the origin of a token endpoint (V16, which does not see
-  flags), nor on a provider's `apiHosts`: nono 0.80.0 then sends a
+  in `nonoArgs`. Do not put one on the origin of a token endpoint (V16 refuses the flag, but
+  does not see the extended profile), nor on a provider's `apiHosts`: nono 0.80.0 then sends a
   request that matches the rule with the phantom token unswapped (authentication
   fails), and lets one that does not match through with the real token. Restrict such
   a host on the route instead (this does not cover the token endpoint):
@@ -699,7 +700,7 @@ while `programs.aiSandbox.enable` is on:
   declares are not checked. Names that differ only in case (`API` and `api`) are refused
   as well, among credentials too: nono names the address of both `API_BASE_URL`.
   A `baseUrlEnvVar` that repeats such a name is not refused: one variable then stands for
-  two addresses, and only one arrives. Flags are not seen either, see below.
+  two addresses, and only one arrives. Names that a flag activates count too, see below.
 - V15: `endpointRules` and `extraConfig.endpoint_policy` are not set together: nono would
   ignore the rules.
 - V16: no token endpoint, of any provider, has the origin (host and port) of an `apiHosts`
@@ -708,20 +709,36 @@ while `programs.aiSandbox.enable` is on:
   `gitlab`, `google-ai`, `openai`; a custom credential of that name takes its place). nono
   0.80.0 captures tokens only on the HTTPS way, not through the `<NAME>_BASE_URL` address it
   gives every route, so the sandbox could get the real token. A provider whose API and token
-  endpoint share an origin is therefore not supported for now. Not checked: what only the
-  extended profile activates or declares, two names of one server, and flags, see below.
+  endpoint share an origin is therefore not supported for now. Flags count too, see below.
+  Not checked: what only the extended profile activates or declares, and two names of one
+  server.
 
-V14 and V16 read the options, not the command line. They do not see `--credential <name>` and
-`--allow-domain <url>` in `nonoArgs`, `variants.<name>.nonoArgs` or `gpu.args`, the same flags
-typed by hand, or the variables `NONO_CREDENTIAL` and `NONO_ALLOW_DOMAIN` in your environment:
+V14 and V16 also read the flags of every alias that runs the profile, in `nonoArgs`,
+`variants.<name>.nonoArgs` and `gpu.args` (a service has none of them):
 
-- A credential activated that way under the name of a route is the case of V14: nono can send
-  the credential's secret to the provider's host.
-- A credential activated that way, or a URL allowed that way, on the origin of a token endpoint
-  is the case of V16: the sandbox can get the real token.
+- `--credential <name>` counts like an entry of `credentials`: it fails where V14 or V16
+  would refuse the name there, and stays valid otherwise.
+- `--allow-domain https://<host>/<path>` makes nono give the host an address of its own, on
+  port 443 whatever port the URL has. On the origin of a token endpoint V16 refuses it, for
+  any path. So `--allow-domain https://github.com/my-org/**` fails next to a provider with the
+  token endpoint `https://github.com/login/oauth/access_token`, although an ordinary client
+  would get no real token there: a path rule is no boundary against a hostile program. Allow
+  the plain host instead, `allowDomain = [ "github.com" ]`, which gives up the path limit.
+  A wildcard host (`https://*.example.com/x`) is not refused: nono cannot connect to the address
+  it makes for one.
 
-So activate credentials, built-in services included, with the `credentials` option, which is
-checked.
+They do not see:
+
+- a name or host that the shell expands (`--credential "$NAME"`), or a host in another
+  spelling, such as an international name not in punycode;
+- flags typed by hand, in `extraAliases`, or in the `extraArgs` of `render.command`, and
+  `nonoArgs` where `render.command` runs a profile that has no alias, such as a service's;
+- the variables `NONO_CREDENTIAL` and `NONO_ALLOW_DOMAIN` in your environment or in the `env`
+  of a service unit;
+- what only the extended profile activates or declares.
+
+There nono can send a credential's secret to a provider's host (the case of V14), or the
+sandbox can get the real token (the case of V16). So prefer the `credentials` option.
 
 Consumer notes — four behaviour changes on upgrade:
 

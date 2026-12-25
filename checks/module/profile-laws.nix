@@ -19,7 +19,7 @@
     resolveLayerEnvCreds
     ;
   validate = import (helpers.module + "/profile-validate.nix") {inherit lib;};
-  inherit (validate) validateEnvCreds;
+  inherit (validate) flagValues validateEnvCreds;
 
   row = message: condition: {
     inherit condition;
@@ -215,6 +215,9 @@
   expect = message: heads: states: row message (lib.all (s: headsOf s == heads) states);
   accepts = message: expect message [];
 
+  # V16: why an address of nono's own on the origin of a token endpoint is refused.
+  gap = "nono 0.80.0 and 0.84.0 capture tokens only on the HTTPS way, not through an address of its own such as <NAME>_BASE_URL, so the sandbox could get the real token";
+
   # The keys of each object's extraConfig: `managed` has an option of its own, each
   # entry of `allowed` is an extraConfig that passes. `make` builds a state from one.
   extraConfigKinds = {
@@ -267,8 +270,8 @@ in
     [
       (row "interface: profile-merge exports exactly the five resolver functions"
         (lib.attrNames merge == ["mergeTombstoneAttrs" "resolveCredentials" "resolveLayerEnvCreds" "resolveListOverride" "resolveOverride"]))
-      (row "interface: profile-validate exports exactly validateEnvCreds"
-        (lib.attrNames validate == ["validateEnvCreds"]))
+      (row "interface: profile-validate exports exactly flagValues and validateEnvCreds"
+        (lib.attrNames validate == ["flagValues" "validateEnvCreds"]))
 
       # resolveOverride: the last non-null element, or null.
       (row "override: no layer at all is null"
@@ -1658,5 +1661,175 @@ in
             ${layer} = {customCredentials = {b = baseCred // {upstream = "https://auth.example/v1";};};};
           })
         ["pack" "spec" "variant"]))
+
+      # The values of a flag in the `nonoArgs` of an alias, as the shell of the alias and
+      # nono read them.
+      (row "flags: every spelling nono takes gives the value, in order"
+        (lib.all (c: flagValues "--credential" c.args == c.want) [
+          {
+            args = [];
+            want = [];
+          }
+          {
+            args = ["--allow-cwd" "--credential" "github" "--credential=gitlab" "--allow-gpu"];
+            want = ["github" "gitlab"];
+          }
+          # The alias joins its arguments with spaces, so one string can be several words,
+          # and the quotes are the shell's.
+          {
+            args = ["--allow-cwd --credential  github" "--credential=gitlab\n--credential" "openai"];
+            want = ["github" "gitlab" "openai"];
+          }
+          {
+            args = ["--credential" "\"github\"" "--credential='gitlab'" "\"--credential=openai\"" "--credential=\"gem\"ini"];
+            want = ["github" "gitlab" "openai" "gemini"];
+          }
+          # A quoted space does not end a word.
+          {
+            args = ["--allow" "\"$HOME/a --credential github\"" "--credential=a\" \"b"];
+            want = ["a b"];
+          }
+          # The shell removes a backslash, and an escaped quote begins no string.
+          {
+            args = ["--credential" "git\\hub" "--credential \\\n gitlab"];
+            want = ["github" "gitlab"];
+          }
+          {
+            args = ["--session-name" "a\\\"b" "--credential" "github" "--read" "\\\""];
+            want = ["github"];
+          }
+          {
+            args = ["--session-name" "\"a\\\\\"" "--credential" "github" "--read" "\"b\""];
+            want = ["github"];
+          }
+          # nono has no list form: a comma is a part of the value.
+          {
+            args = ["--credential" "github,gitlab"];
+            want = ["github,gitlab"];
+          }
+          # Other flags, a value without its flag and a flag without its value.
+          {
+            args = ["--credentials" "a" "--env-credential" "b" "--no--credential=c" "github" "--credential"];
+            want = [];
+          }
+          {
+            args = ["--credential="];
+            want = [""];
+          }
+        ]))
+      (row "flags: a value the shell expands stays as it is written"
+        (flagValues "--credential" ["--credential" "$NAME" "--credential=\"$(name a)\"" "--credential" "`name`"] == ["$NAME" "$(name a)" "`name`"]))
+      (row "flags: the values carry no reference to a store path among the arguments"
+        (let
+          values = flagValues "--credential" ["--read" "${builtins.toFile "law-test" ""}" "--credential" "github"];
+        in
+          values
+          == ["github"]
+          && !(lib.any builtins.hasContext values)
+          # A single argument, in which nothing separates words.
+          && !(lib.any builtins.hasContext (flagValues "--credential" ["--credential=${builtins.toFile "law-test" ""}"]))))
+    ])
+    ++ (let
+      flagged = state: nonoArgs: state // {inherit nonoArgs;};
+      github = flagged (routing {one = 1;} {github = "one";});
+      onHost = host: flagged (endpoint {inherit host;} // {customCredentials = {};});
+    in [
+      # V14 and V16 on the flags of the aliases that run the profile.
+      (row "V14 counts a credential of `--credential` as an active one, and names the flag"
+        (lib.all (args:
+          textsOf (github args)
+          == ["V14: credentialRoutes.github has the nono route name `github`, which `--credential github` in nonoArgs activates as a credential too: nono 0.80.0 would send the secret of that credential to the provider's host, and 0.84.0 refuses to start; rename the route or drop the flag"]) [
+          ["--credential" "github"]
+          ["--allow-cwd" "--credential=gitlab" "--credential=github" "--credential=github"]
+        ]))
+      (row "V14 names the option, not the flag, when the options hold the name too"
+        (lib.all (options: let
+          alone = textsOf (github [] // options);
+        in
+          alone != [] && textsOf (github ["--credential" "github"] // options) == alone) [
+          {credentials = ["github"];}
+          {customCredentials = {github = baseCred // {activate = false;};};}
+        ]))
+      (row "V14 sees names of `--credential` that differ only in case"
+        (textsOf (flagged (routing {one = 1;} {GitHub = "one";}) ["--credential" "github"])
+          == ["V14: credentialRoutes.GitHub shares the variable `GITHUB_BASE_URL` with `github` (of `--credential github` in nonoArgs): nono gives the sandbox only one of the addresses"]
+          && textsOf (flagged (credNamed "GitHub") ["--credential" "github"])
+          == ["V14: customCredentials.GitHub shares the variable `GITHUB_BASE_URL` with `github` (of `--credential github` in nonoArgs): nono gives the sandbox only one of the addresses"]))
+      (accepts "V14 accepts a flag that meets no name, and one it cannot judge" (
+        map github [
+          ["--credential" "gitlab"]
+          ["--credential" "$github"]
+          ["--credential" "\"$(echo github)\""]
+          ["--credential" "github,gitlab"]
+          ["--allow-endpoint" "github:GET:/x"]
+        ]
+        # The active custom credential of the same name.
+        ++ [(flagged valid ["--credential" "a"]) (flagged (credNamed "github") ["--credential" "github"])]
+      ))
+      (row "V16 rejects a built-in service that `--credential` activates on the origin of a token endpoint, and names the flag"
+        (textsOf (onHost "https://gitlab.com" ["--credential" "github" "--credential" "gitlab"])
+          == ["V16: nonoArgs activates, with `--credential gitlab`, nono's built-in service of that name, whose origin is the one of a token endpoint too: ${gap}; an API and a token endpoint on one origin are not supported for now, so drop the flag"]
+          # Once, by the option, when both activate it.
+          && textsOf (onHost "https://gitlab.com" ["--credential" "gitlab"] // {credentials = ["gitlab"];})
+          == textsOf (onHost "https://gitlab.com" [] // {credentials = ["gitlab"];})))
+      (accepts "V16 accepts a `--credential` elsewhere, one a custom credential replaces, and one it cannot judge" [
+        (onHost "https://gitlab.com" ["--credential" "github"])
+        (onHost "https://gitlab.com:8443" ["--credential" "gitlab"])
+        (onHost "https://gitlab.com" ["--credential" "gitlab"] // {customCredentials = {gitlab = baseCred;};})
+        (onHost "https://gitlab.com" ["--credential" "$SERVICE"])
+      ])
+      # nono makes an address for a URL with a path, on https and port 443 of its host,
+      # whatever scheme and port the URL has.
+      (let
+        error = host: "V16: nonoArgs has `--allow-domain` with a path on `${host}`, the origin of a token endpoint too: ${gap}; allow the host without a path, by `allowDomain` or by the flag, which gives up the path limit";
+      in
+        row "V16 rejects `--allow-domain` with a path on the origin of a token endpoint, and names the flag"
+        (lib.all (value:
+            lib.all (args: textsOf (onHost "https://github.com" args) == [(error "github.com")])
+            [["--allow-domain" value] ["--allow-domain=${value}" "--allow-domain" "\"${value}\""]]) [
+            "https://github.com/login/oauth/access_token"
+            "https://github.com/my-org/**"
+            "https://github.com/$ORG/**"
+            "HTTPS://GitHub.com/x"
+            "http://github.com:8080/x"
+            "https://github.com:8443/x"
+            "https://github.com./x"
+            "https:github.com/x"
+            "https://github.com/x?y#z"
+          ]
+          # Userinfo, which the message does not repeat.
+          && textsOf (onHost "https://auth.example" ["--allow-domain" ("https://" + "u:p@auth.example/x")]) == [(error "auth.example")]))
+      (accepts "V16 accepts an `--allow-domain` that gives no address on the origin of a token endpoint" (
+        map (value: onHost "https://github.com" ["--allow-domain" value]) [
+          # No path, so no address.
+          "github.com"
+          "github.com:443"
+          "github.com/x"
+          "*.github.com"
+          "https://github.com"
+          "https://github.com/"
+          "https://github.com/?x=/y"
+          "https://github.com?/x"
+          "https://github.com#/x"
+          # Another host.
+          "https://api.github.com/x"
+          "https://github.com.example/x"
+          "https://a.example/github.com/x"
+          "https://github.com@a.example/x"
+          # Not known at evaluation.
+          "$URL"
+          "https://$HOST/x"
+          "https://\"$HOST\"github.com/x"
+        ]
+        ++ [
+          # Another flag, and a token endpoint on another port than 443.
+          (onHost "https://github.com" ["--deny-domain" "https://github.com/x"])
+          (onHost "https://github.com:8443" ["--allow-domain" "https://github.com:8443/x"])
+          # nono takes localhost over http.
+          (onHost "https://localhost" ["--allow-domain" "https://localhost/x"])
+          # The API host of a provider is no token endpoint.
+          (onHost "https://github.com" ["--allow-domain" "https://api.example/x"])
+        ]
+      ))
     ])
   )

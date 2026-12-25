@@ -287,7 +287,7 @@
     allowDomain = lib.mkOption {
       type = nullOr strList;
       default = null;
-      description = "`network.allow_domain`: the hosts the sandbox may reach (names, `*.example.com` or `*`, never a URL). nono adds the extended profile's entries and the upstreams of active credentials. With no entry at all egress is unrestricted: `[ ]` blocks nothing. For no egress set `denyDomain = [ \"*\" ]`.";
+      description = "`network.allow_domain`: the hosts the sandbox may reach (names, `*.example.com` or `*`). nono reads each entry as a host name, so a URL here matches no host and is no path rule. nono adds the extended profile's entries and the upstreams of active credentials. With no entry at all egress is unrestricted: `[ ]` blocks nothing. For no egress set `denyDomain = [ \"*\" ]`.";
     };
     denyDomain = lib.mkOption {
       type = nullOr strList;

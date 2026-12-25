@@ -51,6 +51,18 @@
     then [(lib.toLower origin) "443"]
     else [(lib.toLower (lib.elemAt m 0)) (lib.elemAt m 1)];
 
+  # V16: the host for which `--allow-domain <value>` makes an address of its own, or null.
+  # It does so for a URL with a path. nono keeps only the host and the path of the URL and
+  # takes the host over https on port 443, but localhost over http. A host the shell
+  # expands is not known here.
+  allowDomainHost = value: let
+    m = builtins.match "[A-Za-z][A-Za-z0-9+.-]*:/*([^/?#@]*@)?(${url.name})\\.?(:[0-9]*)?/[^?#].*" value;
+    host = lib.toLower (lib.elemAt m 1);
+  in
+    if m == null || host == "localhost"
+    then null
+    else host;
+
   # V11: what nono looks a token endpoint up by.
   endpointKey = ep: originOf (ep.host or "") ++ [(ep.path or "")];
 
@@ -143,7 +155,31 @@
     else if acc == ""
     then c
     else "${acc}.${c}") "";
+
+  # The values of `flag` (`--credential`, `--allow-domain`) in the `nonoArgs` of an alias.
+  # The alias joins its arguments with spaces for a shell (aliases.nix), so the words are
+  # the shell's: quotes and backslashes go, and only an unquoted space separates. nono takes
+  # `<flag> <value>` and `<flag>=<value>`, any number of times, and no list. What the shell
+  # expands stays as it is written: no name or host has a `$` or a backtick, so it meets no rule.
+  flagValues = flag: args: let
+    # No value refers to a store path: it is only compared, also as an attribute name.
+    line = builtins.unsafeDiscardStringContext (lib.concatStringsSep " " args);
+    pieces = builtins.split "\"([^\"]*)\"|[[:space:]]+" (lib.replaceStrings ["\\\\" "\\\n" "\\\"" "\\" "'"] ["" "" "" "" ""] line);
+    # A string continues the last word, so does a quoted one; a space begins a new word.
+    words = lib.foldl' (acc: piece:
+      if piece == [null]
+      then acc ++ [""]
+      else lib.init acc ++ [(lib.last acc + lib.concatStrings (lib.toList piece))]) [""]
+    pieces;
+    valueOf = word: next:
+      if word == flag
+      then lib.optional (next != null) next
+      else lib.optional (lib.hasPrefix "${flag}=" word) (lib.removePrefix "${flag}=" word);
+  in
+    lib.concatLists (lib.zipListsWith valueOf words (lib.tail words ++ [null]));
 in {
+  inherit flagValues;
+
   validateEnvCreds = {
     profileName,
     setVars,
@@ -151,6 +187,8 @@ in {
     customCredentials,
     credentialProviders,
     credentialRoutes,
+    # The `nono run` flags of every alias that runs the profile.
+    nonoArgs ? [],
   }: let
     prefix = "ai-sandbox (${profileName}): ";
 
@@ -283,19 +321,35 @@ in {
     tokenOrigins = map (lib.take 2) endpointKeys;
     onTokenOrigin = s: lib.elem (originOf s) tokenOrigins;
     captureGap = "nono 0.80.0 captures tokens only on the HTTPS way, not through <NAME>_BASE_URL, so the sandbox could get the real token; an API and a token endpoint on one origin are not supported for now";
+    flagGap = "nono 0.80.0 and 0.84.0 capture tokens only on the HTTPS way, not through an address of its own such as <NAME>_BASE_URL, so the sandbox could get the real token";
     tokenOriginErrs = path: s:
       lib.optionals (onTokenOrigin s) [
         (err 16 path "is the origin of a token endpoint too: ${captureGap}")
       ];
 
+    # V14 and V16: the credentials that only a flag activates; nono adds them to the active ones.
+    active = lib.optionals (credentials != null) credentials;
+    flagCredentials = lib.subtractLists active (lib.unique (flagValues "--credential" nonoArgs));
+
     # V16: the active built-in services. A custom credential of the same name takes the place
     # of one in nono, and is judged by its own upstream. Any other name belongs to the
     # extended profile, whose upstreams are not known here.
+    onTokenService = lib.filter (name: !(customCredentials ? ${name}) && nonoServices ? ${name} && onTokenOrigin nonoServices.${name});
     serviceErrs =
       map (name:
         err 16 ["credentials"] "activates nono's built-in service `${name}`, whose origin is the one of a token endpoint too: ${captureGap}")
-      (lib.filter (name: !(customCredentials ? ${name}) && nonoServices ? ${name} && onTokenOrigin nonoServices.${name})
-        (lib.optionals (credentials != null) credentials));
+      (onTokenService active)
+      ++ map (name:
+        err 16 ["nonoArgs"] "activates, with `--credential ${name}`, nono's built-in service of that name, whose origin is the one of a token endpoint too: ${flagGap}; an API and a token endpoint on one origin are not supported for now, so drop the flag")
+      (onTokenService flagCredentials);
+
+    # V16: the addresses nono makes for `--allow-domain`. Its path rule limits what an
+    # ordinary client reaches there, which is no boundary (README), so the path is not judged.
+    allowDomainErrs =
+      map (host:
+        err 16 ["nonoArgs"] "has `--allow-domain` with a path on `${host}`, the origin of a token endpoint too: ${flagGap}; allow the host without a path, by `allowDomain` or by the flag, which gives up the path limit")
+      (lib.filter (host: host != null && onTokenOrigin "https://${host}")
+        (lib.unique (map allowDomainHost (flagValues "--allow-domain" nonoArgs))));
 
     # V14: the names nono gives one route, one per apiHosts entry of its provider.
     nonoRoutesOf = rt: r: let
@@ -308,15 +362,18 @@ in {
 
     # V14: the other names in the same maps: the active credentials, among them nono's
     # built-in services, and the inactive ones, which a flag or another profile can activate.
-    credentialNames = lib.attrNames customCredentials ++ lib.optionals (credentials != null) credentials;
+    optionNames = lib.attrNames customCredentials ++ active;
+    credentialNames = optionNames ++ flagCredentials;
+    byFlag = name: lib.elem name flagCredentials && !(lib.elem name optionNames);
 
     # V14: nono names the address of an entry <NAME>_BASE_URL, in upper case, so names that
     # differ only in case have one variable for two addresses.
     baseUrlErrs = at: name: let
       others = lib.unique (lib.filter (other: other != name && lib.toUpper other == lib.toUpper name) (nonoRoutes ++ credentialNames));
+      show = other: "`${other}`${lib.optionalString (byFlag other) " (of `--credential ${other}` in nonoArgs)"}";
     in
       lib.optionals (others != []) [
-        (err 14 at "shares the variable `${lib.toUpper name}_BASE_URL` with `${lib.concatStringsSep "`, `" others}`: nono gives the sandbox only one of the addresses")
+        (err 14 at "shares the variable `${lib.toUpper name}_BASE_URL` with ${lib.concatMapStringsSep ", " show others}: nono gives the sandbox only one of the addresses")
       ];
 
     # V8, V10, V11 and V13 of one provider.
@@ -414,8 +471,11 @@ in {
       # V14: nono keeps its routes and its secrets in maps with one entry per name; a
       # later route takes the place of an earlier one, and inherits its secret.
       ++ lib.concatMap (name:
-        lib.optionals (lib.elem name credentialNames) [
+        lib.optionals (lib.elem name optionNames) [
           (err 14 at "has the nono route name `${name}`, which is a credential's too: nono would send the secret of that credential to the provider's host")
+        ]
+        ++ lib.optionals (byFlag name) [
+          (err 14 at "has the nono route name `${name}`, which `--credential ${name}` in nonoArgs activates as a credential too: nono 0.80.0 would send the secret of that credential to the provider's host, and 0.84.0 refuses to start; rename the route or drop the flag")
         ]
         ++ lib.optionals (lib.count (other: other == name) nonoRoutes > 1) [
           (err 14 at "has the nono route name `${name}`, which is another route's too: nono would send the token of one provider to the host of the other")
@@ -426,6 +486,7 @@ in {
     all =
       setVarErrs
       ++ serviceErrs
+      ++ allowDomainErrs
       ++ lib.concatLists (map credErrs (lib.attrNames customCredentials))
       ++ lib.concatLists (map provErrs (lib.attrNames credentialProviders))
       ++ lib.concatLists (map routeErrs (lib.attrNames credentialRoutes));

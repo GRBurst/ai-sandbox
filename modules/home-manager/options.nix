@@ -29,8 +29,9 @@ in {
         place is what lets the checks assert the isolation invariants against
         the resolved profile rather than against a string.
 
-        Activate credentials with the `credentials` option, not with `--credential`
-        here: rules V14 and V16 do not see these flags, nor `--allow-domain <url>`.
+        Prefer the `credentials` option to `--credential`. Rules V14 and V16 check
+        `--credential` and `--allow-domain` here, where the shell expands nothing in
+        their names and hosts.
       '';
     };
 
@@ -240,8 +241,8 @@ in {
           `nonoArgs` would make every non-GPU alias fail closed instead of
           merely running without a GPU.
 
-          Activate credentials with the `credentials` option, not with `--credential`
-          here: rules V14 and V16 do not see these flags.
+          Prefer the `credentials` option to `--credential`. Rules V14 and V16 check
+          `--credential` and `--allow-domain` here as in `nonoArgs`.
         '';
       };
     };

@@ -40,7 +40,7 @@
         nonoArgs = lib.mkOption {
           type = with lib.types; listOf str;
           default = [];
-          description = "Extra `nono run` flags of this variant's alias only (the GPU flag belongs here, never in `nonoArgs` of the module). Activate credentials with the `credentials` option, not with `--credential` here: rules V14 and V16 do not see these flags.";
+          description = "Extra `nono run` flags of this variant's alias only (the GPU flag belongs here, never in `nonoArgs` of the module). Prefer the `credentials` option to `--credential`. Rules V14 and V16 check `--credential` and `--allow-domain` here as in `nonoArgs` of the module.";
         };
         gitDirs = lib.mkOption {
           type = with lib.types; listOf str;

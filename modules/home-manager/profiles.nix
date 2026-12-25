@@ -235,6 +235,21 @@
     map (n: "${config.xdg.configHome}/nono/profiles/${n}.json")
     (allProfileNames ++ lib.attrNames baseProfiles);
 
+  # The `nono run` flags of every generated alias that runs a profile (./aliases.nix); variants
+  # that share a profile may differ in them. None for a service, whose units have fixed
+  # flags, and none without nono.
+  aliasFlags = profile:
+    lib.optionals scfg.nono.enable (lib.concatMap (a: scfg.nonoArgs ++ a.args) (lib.filter (a: a.profile == profile) (
+      map (p: {
+        profile = p;
+        args = [];
+      }) (lib.attrValues scfg.harnessProfiles)
+      ++ map (e: {
+        inherit (e) profile;
+        args = e.spec.nonoArgs;
+      }) (lib.attrValues scfg.internal.variants)
+    )));
+
   # Every harness, service and variant profile, once: its grants and its resolved
   # env/credential state. The files and the assertions both read this list, so the
   # validated state is the emitted one.
@@ -271,6 +286,7 @@
       customCredentials = env.customCredentials;
       credentialProviders = env.credentialProviders;
       credentialRoutes = env.credentialRoutes;
+      nonoArgs = aliasFlags name;
     });
 in {
   options.programs.aiSandbox.internal = {

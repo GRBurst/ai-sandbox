@@ -463,6 +463,24 @@
     };
   };
 
+  # pi with a route named `github` and a token endpoint on gitlab.com, so the flags
+  # `--credential github` and `--credential gitlab` each meet one rule on its profiles.
+  flagged = extra:
+    aiFailedWith {
+      imports = [extra];
+      programs.aiSandbox.harnesses.pi = {
+        credentialProviders.p = provider // {tokenEndpoints = [(endpoint // {host = "https://gitlab.com";})];};
+        credentialRoutes.github.provider = "p";
+      };
+    };
+  # Exactly these assertions, each given by its start.
+  failWith = starts: failed:
+    lib.length failed == lib.length starts && lib.all (start: lib.count (lib.hasPrefix start) failed == 1) starts;
+  piVariant = suffix: nonoArgs: {
+    harness = "pi";
+    inherit suffix nonoArgs;
+  };
+
   # The bases never pass through the resolver.
   basesUnderDefaults = aiFixtureWith {
     programs.aiSandbox.profileDefaults = {
@@ -950,6 +968,92 @@ in
         };
       };
       message = "env-creds: a credential on the origin of a token endpoint fails on a variant with exactly one V16 assertion naming the variant's profile";
+    }
+    {
+      # The module's flags are on every alias, so on the harness's profile and its
+      # variant's; the other harnesses have no route the flag could meet.
+      condition =
+        failWith ["ai-sandbox (pi-claude): V14: credentialRoutes.github " "ai-sandbox (pi-claude-v): V14: credentialRoutes.github "]
+        (flagged {
+          programs.aiSandbox = {
+            nonoArgs = ["--allow-cwd" "--credential" "github"];
+            variants.v = piVariant "v" [];
+          };
+        });
+      message = "env-creds: `--credential` in nonoArgs that names a route fails V14 on the profile of the harness and of its variant, and on no other";
+    }
+    {
+      condition =
+        failWith ["ai-sandbox (pi-claude): V16: nonoArgs activates, with `--credential gitlab`, "]
+        (flagged {programs.aiSandbox.nonoArgs = ["--credential=gitlab"];})
+        && failWith ["ai-sandbox (pi-claude): V16: nonoArgs has `--allow-domain` with a path on `gitlab.com`"]
+        (flagged {programs.aiSandbox.nonoArgs = ["--allow-domain" "https://gitlab.com/my-org/**"];});
+      message = "env-creds: `--credential` and `--allow-domain` in nonoArgs on the origin of a token endpoint fail V16";
+    }
+    {
+      # Two aliases with one profile: the flags of both count, whichever the profile is
+      # emitted for, and neither those of another variant nor the harness's own profile.
+      condition =
+        failWith ["ai-sandbox (pi-claude-v): V14: credentialRoutes.github " "ai-sandbox (pi-claude-v): V16: nonoArgs activates, with `--credential gitlab`, "]
+        (flagged {
+          programs.aiSandbox.variants = {
+            v1 = piVariant "v" ["--credential" "github"];
+            v2 = piVariant "v" ["--credential" "gitlab"];
+            w = piVariant "w" ["--credential" "openai"];
+          };
+        });
+      message = "env-creds: the flags of every variant that shares a profile count for that profile only";
+    }
+    {
+      condition =
+        failWith ["ai-sandbox (pi-claude-gpu): V14: credentialRoutes.github "]
+        (flagged {
+          programs.aiSandbox.gpu = {
+            variants.pi_gpu = "pi";
+            args = ["--allow-gpu" "--credential" "github"];
+          };
+        });
+      message = "env-creds: `--credential` in gpu.args that names a route fails V14 on the profile of the GPU twin only";
+    }
+    {
+      # A service runs nono with flags of its own, and without nono no alias has any.
+      condition =
+        aiFailedWith {
+          programs.aiSandbox = {
+            nonoArgs = ["--credential" "github"];
+            services.opencode-web = {
+              enable = true;
+              profile = {
+                credentialProviders.p = provider;
+                credentialRoutes.github.provider = "p";
+              };
+            };
+          };
+        }
+        == []
+        && flagged {
+          programs.aiSandbox = {
+            nonoArgs = ["--credential" "github"];
+            nono.enable = false;
+            isolation.enable = false;
+          };
+        }
+        == [];
+      message = "env-creds: nonoArgs do not count for a service's profile, nor with nono.enable = false";
+    }
+    {
+      # The way to activate a built-in service before the `credentials` option.
+      condition =
+        flagged {programs.aiSandbox.nonoArgs = ["--allow-cwd" "--credential" "openai" "--allow-domain" "https://github.com/my-org/**"];}
+        == [];
+      message = "env-creds: `--credential` and `--allow-domain` that meet no route and no token endpoint add no failing assertion";
+    }
+    {
+      # nono reads an entry of the option as a host name, so it gives no address.
+      condition =
+        flagged {programs.aiSandbox.harnesses.pi.allowDomain = ["https://gitlab.com/oauth/token"];}
+        == [];
+      message = "env-creds: a URL in the option allowDomain is no V16 error, because nono gives it no address";
     }
     {
       condition = valid == [];
