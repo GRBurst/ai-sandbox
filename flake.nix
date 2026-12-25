@@ -5,7 +5,7 @@
     # Pinned revs for the checks; consumers `follows` their own anyway.
     nixpkgs.url = "github:NixOS/nixpkgs/cdaea047fcab9e534ffff5011e32872ec500665d";
     home-manager = {
-      url = "github:nix-community/home-manager/1e3ebeb683d055d1675d3f64e6d2b186cb2ee504";
+      url = "github:nix-community/home-manager/46141248e1f027240150fe3c140c25ec66523efa";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
